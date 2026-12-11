@@ -277,6 +277,12 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* inbox */
+.bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
+.screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}
+.inRow{display:flex;gap:12px;align-items:flex-start;width:100%;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;text-align:left;padding:12px 2px}
+.inRow:first-child{border-top:0}.inRow.unread .inTx b::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:1px}
+.inIc{font-size:20px;flex:none;width:28px;text-align:center}.inTx{flex:1;min-width:0}.inTx b{display:block;font-size:15px}.inTx small{display:block;color:var(--muted);font-size:13px;margin-top:2px}.inT{color:var(--muted);font-size:12px;flex:none}
 /* rarity */
 .tier{font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;vertical-align:2px;letter-spacing:.02em}
 .tier.t0{background:rgba(255,255,255,.08);color:var(--muted)}.tier.t1{background:rgba(96,165,250,.18);color:#93c5fd}
@@ -380,6 +386,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
 <div class="overlay screen" id="profile"><div class="ovBody" id="profileBody"></div></div>
 <div class="overlay screen" id="admin"><div class="ovBody" id="adminBody"></div></div>
+<div class="overlay screen" id="inbox"><div class="ovBody" id="inboxBody"></div></div>
 <nav id="tabbar" aria-label="Main"></nav>
 <div class="sheetW" id="chatWrap"><div class="sheetC chatC"><div class="chatHead"><b>Chat</b><button class="iconBtn" data-close="chatWrap" aria-label="Close chat">✕</button></div>
   <div id="chatList"></div><div class="chatQuick" id="chatQuick"></div>

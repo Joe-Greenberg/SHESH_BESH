@@ -160,7 +160,7 @@ async function startNet() {
     .subscribe();
   const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (pend && pend[0]) onChallenge(pend[0], 'in');
-  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { });
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
 }
 function teardownNet() {
   stopCommunity();
@@ -422,7 +422,7 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
-  NET.cards = {}; setTimeout(() => loadMyUnlocks().catch(() => { }), 4000);
+  NET.cards = {}; setTimeout(() => { loadMyUnlocks().catch(() => { }); SB.rpc('sync_my_notices').catch(() => { }); }, 4000);
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();

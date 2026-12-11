@@ -166,7 +166,7 @@ async function loadGames() {
 // ----- lobby screen -----
 function renderLobby() {
   const body = $('lobbyBody');
-  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<button class="rankChip" id="lMe" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}</div>`;
+  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? bellHTML() + `<button class="rankChip" id="lMe" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}</div>`;
   if (!onlineAvailable()) { body.innerHTML = head + `<div class="card"><p>Online play works in the installed app at your game's web address.</p></div>`; return; }
   if (!ME) { body.innerHTML = head + `<div class="card center"><p>Invite only. Sign in to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`; $('oSignIn').onclick = () => openSignIn(); return; }
   if (!MYPROF) { body.innerHTML = head + `<div class="card center"><p>You're signed in. Enter your invite code to finish joining.</p><button class="b primary big" id="oJoin">Finish joining</button></div>`; $('oJoin').onclick = openJoin; return; }
@@ -176,6 +176,7 @@ function renderLobby() {
   body.innerHTML = head + tabs + `<div id="lPane">${NET.tab === 'play' ? playPane() : NET.tab === 'friends' ? friendsPane() : playersPane()}</div>`;
   $('lTabs').onclick = e => { const t = e.target.closest('[data-t]'); if (!t) return; NET.tab = t.dataset.t; renderLobby(); if (NET.tab === 'play') { loadSeats(); loadGames(); } if (NET.tab === 'players') loadDir(); };
   if ($('lMe')) $('lMe').onclick = openRankings;
+  bindBells();
   bindLobby();
   if (keepQ) { const q = $('dirQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 }

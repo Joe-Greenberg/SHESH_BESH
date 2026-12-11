@@ -1348,7 +1348,7 @@ function renderResult() {
 }
 
 // ---------- screens & navigation (hash routes: #home #lobby #profile #stats #shop #game) ----------
-const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game', 'admin'];
+const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game', 'admin', 'inbox'];
 let CUR = 'home';
 function go(name) {
   if (location.hash === '#' + name) showScreen(name);
@@ -1357,13 +1357,14 @@ function go(name) {
 function showScreen(name) {
   if (!ROUTES.includes(name)) name = 'home';
   CUR = name;
-  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin']) overlayOpen(s, s === name);
+  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin', 'inbox']) overlayOpen(s, s === name);
   if (name === 'home') renderHome();
   else if (name === 'lobby') renderLobby();
   else if (name === 'profile') renderProfileScreen();
   else if (name === 'stats') { renderStats(); logEvent('stats_open'); }
   else if (name === 'shop') { renderShop(); logEvent('shop_open'); }
   else if (name === 'admin') renderAdmin();
+  else if (name === 'inbox') renderInbox();
   else render();
   renderTabbar(name);
   if (name !== 'game') { const sc = $(name === 'home' ? 'homeBody' : name + 'Body'); if (sc) sc.scrollTop = 0; }
@@ -1411,6 +1412,7 @@ function renderHome() {
   $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
+      ${typeof bellHTML === 'function' ? bellHTML() : ''}
       ${MYPROF ? `<button class="rankChip" id="hRank" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}
       <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
     </div>
@@ -1427,6 +1429,7 @@ function renderHome() {
   $('hMe').onclick = () => go('profile');
   $('hGear').onclick = () => go('profile');
   if ($('hRank')) $('hRank').onclick = () => openRankings();
+  bindBells();
   if ($('hContinue')) $('hContinue').onclick = () => go('game');
   $('hOnline').onclick = () => { if (onlineAvailable() && !ME) openSignIn(); else go('lobby'); };
   $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); renderHome(); };

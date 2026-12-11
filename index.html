@@ -277,6 +277,12 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* inbox */
+.bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
+.screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}
+.inRow{display:flex;gap:12px;align-items:flex-start;width:100%;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;text-align:left;padding:12px 2px}
+.inRow:first-child{border-top:0}.inRow.unread .inTx b::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:1px}
+.inIc{font-size:20px;flex:none;width:28px;text-align:center}.inTx{flex:1;min-width:0}.inTx b{display:block;font-size:15px}.inTx small{display:block;color:var(--muted);font-size:13px;margin-top:2px}.inT{color:var(--muted);font-size:12px;flex:none}
 /* rarity */
 .tier{font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;vertical-align:2px;letter-spacing:.02em}
 .tier.t0{background:rgba(255,255,255,.08);color:var(--muted)}.tier.t1{background:rgba(96,165,250,.18);color:#93c5fd}
@@ -380,6 +386,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
 <div class="overlay screen" id="profile"><div class="ovBody" id="profileBody"></div></div>
 <div class="overlay screen" id="admin"><div class="ovBody" id="adminBody"></div></div>
+<div class="overlay screen" id="inbox"><div class="ovBody" id="inboxBody"></div></div>
 <nav id="tabbar" aria-label="Main"></nav>
 <div class="sheetW" id="chatWrap"><div class="sheetC chatC"><div class="chatHead"><b>Chat</b><button class="iconBtn" data-close="chatWrap" aria-label="Close chat">✕</button></div>
   <div id="chatList"></div><div class="chatQuick" id="chatQuick"></div>
@@ -3024,7 +3031,7 @@ function renderResult() {
 }
 
 // ---------- screens & navigation (hash routes: #home #lobby #profile #stats #shop #game) ----------
-const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game', 'admin'];
+const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game', 'admin', 'inbox'];
 let CUR = 'home';
 function go(name) {
   if (location.hash === '#' + name) showScreen(name);
@@ -3033,13 +3040,14 @@ function go(name) {
 function showScreen(name) {
   if (!ROUTES.includes(name)) name = 'home';
   CUR = name;
-  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin']) overlayOpen(s, s === name);
+  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin', 'inbox']) overlayOpen(s, s === name);
   if (name === 'home') renderHome();
   else if (name === 'lobby') renderLobby();
   else if (name === 'profile') renderProfileScreen();
   else if (name === 'stats') { renderStats(); logEvent('stats_open'); }
   else if (name === 'shop') { renderShop(); logEvent('shop_open'); }
   else if (name === 'admin') renderAdmin();
+  else if (name === 'inbox') renderInbox();
   else render();
   renderTabbar(name);
   if (name !== 'game') { const sc = $(name === 'home' ? 'homeBody' : name + 'Body'); if (sc) sc.scrollTop = 0; }
@@ -3087,6 +3095,7 @@ function renderHome() {
   $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
+      ${typeof bellHTML === 'function' ? bellHTML() : ''}
       ${MYPROF ? `<button class="rankChip" id="hRank" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}
       <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
     </div>
@@ -3103,6 +3112,7 @@ function renderHome() {
   $('hMe').onclick = () => go('profile');
   $('hGear').onclick = () => go('profile');
   if ($('hRank')) $('hRank').onclick = () => openRankings();
+  bindBells();
   if ($('hContinue')) $('hContinue').onclick = () => go('game');
   $('hOnline').onclick = () => { if (onlineAvailable() && !ME) openSignIn(); else go('lobby'); };
   $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); renderHome(); };
@@ -3380,7 +3390,7 @@ async function startNet() {
     .subscribe();
   const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (pend && pend[0]) onChallenge(pend[0], 'in');
-  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { });
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
 }
 function teardownNet() {
   stopCommunity();
@@ -3642,7 +3652,7 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
-  NET.cards = {}; setTimeout(() => loadMyUnlocks().catch(() => { }), 4000);
+  NET.cards = {}; setTimeout(() => { loadMyUnlocks().catch(() => { }); SB.rpc('sync_my_notices').catch(() => { }); }, 4000);
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();
@@ -3929,7 +3939,7 @@ async function loadGames() {
 // ----- lobby screen -----
 function renderLobby() {
   const body = $('lobbyBody');
-  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<button class="rankChip" id="lMe" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}</div>`;
+  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? bellHTML() + `<button class="rankChip" id="lMe" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}</div>`;
   if (!onlineAvailable()) { body.innerHTML = head + `<div class="card"><p>Online play works in the installed app at your game's web address.</p></div>`; return; }
   if (!ME) { body.innerHTML = head + `<div class="card center"><p>Invite only. Sign in to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`; $('oSignIn').onclick = () => openSignIn(); return; }
   if (!MYPROF) { body.innerHTML = head + `<div class="card center"><p>You're signed in. Enter your invite code to finish joining.</p><button class="b primary big" id="oJoin">Finish joining</button></div>`; $('oJoin').onclick = openJoin; return; }
@@ -3939,6 +3949,7 @@ function renderLobby() {
   body.innerHTML = head + tabs + `<div id="lPane">${NET.tab === 'play' ? playPane() : NET.tab === 'friends' ? friendsPane() : playersPane()}</div>`;
   $('lTabs').onclick = e => { const t = e.target.closest('[data-t]'); if (!t) return; NET.tab = t.dataset.t; renderLobby(); if (NET.tab === 'play') { loadSeats(); loadGames(); } if (NET.tab === 'players') loadDir(); };
   if ($('lMe')) $('lMe').onclick = openRankings;
+  bindBells();
   bindLobby();
   if (keepQ) { const q = $('dirQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 }
@@ -4474,6 +4485,56 @@ function bindAppSettings() {
   on('sPushOn', async () => { await enablePush(); renderProfileScreen(); });
   on('sPushTest', () => { SB.functions.invoke('push', { body: { type: 'test' } }); toast('Test sent'); });
   on('sPushOff', async () => { await disablePush(); renderProfileScreen(); });
+}
+
+// ---------- inbox: gifts, unlocks, badges, challenges, friends, rating changes, owner messages ----------
+NET.inbox = { items: [], unread: 0, sub: null };
+const INBOX_ICON = { item: '🎁', badge: '🏅', challenge: '⚔️', declined: '🙅', friend: '🤝', rating: '📈', owner: '📣' };
+async function startInbox() {
+  if (!SB || !ME || !MYPROF) return;
+  if (NET.inbox.sub) SB.removeChannel(NET.inbox.sub);
+  NET.inbox.sub = SB.channel('inbox-' + ME.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${ME.id}` }, e => {
+      NET.inbox.items.unshift(e.new); NET.inbox.unread++; bellUpdate();
+      if (CUR === 'inbox') renderInbox();
+      else if (e.new.kind === 'owner' || e.new.kind === 'item' || e.new.kind === 'badge') banner(`<span>${INBOX_ICON[e.new.kind]} <b>${esc(e.new.title)}</b></span>`, 'View', () => go('inbox'));
+    }).subscribe();
+  await SB.rpc('sync_my_notices').catch(() => { });
+  await loadInbox();
+}
+async function loadInbox() {
+  const { data } = await SB.from('notifications').select('*').order('id', { ascending: false }).limit(60);
+  NET.inbox.items = data || [];
+  NET.inbox.unread = NET.inbox.items.filter(n => !n.read_at).length;
+  bellUpdate();
+  if (CUR === 'inbox') renderInbox();
+}
+function bellHTML() {
+  if (!MYPROF) return '';
+  const n = NET.inbox.unread;
+  return `<button class="iconBtn bell" data-bell aria-label="Notifications${n ? ', ' + n + ' unread' : ''}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>${n ? `<i>${n > 9 ? '9+' : n}</i>` : ''}</button>`;
+}
+function bellUpdate() { document.querySelectorAll('[data-bell]').forEach(b => { b.outerHTML = bellHTML(); }); bindBells(); }
+function bindBells() { document.querySelectorAll('[data-bell]').forEach(b => { b.onclick = () => go('inbox'); }); }
+function renderInbox() {
+  const items = NET.inbox.items;
+  const when = t => { const m = (Date.now() - new Date(t)) / 60000; return m < 1 ? 'now' : m < 60 ? Math.round(m) + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
+  $('inboxBody').innerHTML = `<div class="screenHead"><button class="iconBtn" id="inBack" aria-label="Back">${icon('back', 22)}</button><h2>Notifications</h2></div>
+    ${!MYPROF ? '<div class="card"><p>Sign in to get notifications.</p></div>' : items.length ? `<div class="card flush">${items.map(n => `<button class="inRow${n.read_at ? '' : ' unread'}" data-n="${n.id}">
+      <span class="inIc">${INBOX_ICON[n.kind] || '•'}</span>
+      <span class="inTx"><b>${esc(n.title)}</b>${n.body ? `<small>${esc(n.body)}</small>` : ''}</span><span class="inT">${when(n.created_at)}</span></button>`).join('')}</div>`
+      : '<div class="card center"><p class="mnote">Nothing yet. Gifts, new badges, challenges, friend requests and rating changes show up here.</p></div>'}`;
+  $('inBack').onclick = () => history.length > 1 ? history.back() : go('home');
+  $('inboxBody').onclick = e => {
+    const r = e.target.closest('[data-n]'); if (!r) return;
+    const n = items.find(x => String(x.id) === r.dataset.n); if (!n) return;
+    if (n.kind === 'challenge' || n.kind === 'declined') go('lobby');
+    else if (n.kind === 'friend') { NET.tab = 'friends'; go('lobby'); }
+    else if (n.kind === 'item') { const it = n.data && n.data.item; openShop(it ? it.split(':')[0] : 'board'); }
+    else if (n.kind === 'badge') go('profile');
+    else if (n.kind === 'rating') openRankings();
+  };
+  if (NET.inbox.unread) { NET.inbox.unread = 0; for (const n of items) n.read_at = n.read_at || new Date().toISOString(); SB.rpc('mark_notifications_read'); bellUpdate(); }
 }
 
 // ---------- boot ----------
