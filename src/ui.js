@@ -732,7 +732,7 @@ function buildReview() {
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
   const S = h.sum || an.summary;
-  const luckTxt = l => l > 0.15 ? `Lucky dice <small>(gained about ${l.toFixed(1)} pts)</small>` : l < -0.15 ? `Unlucky dice <small>(cost about ${(-l).toFixed(1)} pts)</small>` : 'Average dice';
+  const luckTxt = l => `Dice: <b>${l > 0.15 ? 'lucky' : l < -0.15 ? 'unlucky' : 'average'}</b>`;
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
   const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
     <div class="lvl">${skill(S[p].pr)}</div>
@@ -740,11 +740,11 @@ function buildReview() {
     <div class="srow"><span>Cube</span><b>${S[p].cubeN ? skill(S[p].cubeErr) : 'no decisions'}</b></div>
     <div class="serrs">${errs(S[p].counts)}</div>
     <div class="sluck">${luckTxt(S[p].luck)}</div></div>`;
-  $('revBody').innerHTML = `<div class="summary">${col(0)}${col(1)}</div>
+  $('revBody').innerHTML = `<div class="summary">${col(0)}${col(1)}</div>${luckCard(h, S)}
     <details class="explain"><summary>What do these mean?</summary>
       <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one. The <b>level</b> under it comes from the same measure.</p>
       <p><b>Grades</b> say how many points a decision cost on average, compared with the best choice: inaccuracy 0.03–0.06, mistake 0.06–0.12, blunder 0.12 or more. A game is usually worth 1 point times the cube, so a blunder throws away more than a tenth of a game.</p>
-      <p><b>Dice luck</b> compares the rolls you got with an average roll in each position, added up over the game.</p>
+      <p><b>Dice</b>: each roll is compared with the average of all 36 possible rolls in that spot. A <b>big roll</b> gained at least a fifth of a game that way; a <b>bad roll</b> lost that much. The verdict weighs how much the dice helped the winner against how many points each side gave away with mistakes.</p>
       <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
     <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
     <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div>${h.mode === 'pp' ? '' : `<button class="b small" id="revWho">Mine</button>`}<button class="b" id="revNext">Next ›</button></div>
@@ -759,6 +759,30 @@ function buildReview() {
   RV.idx = vi.length ? vi[0] : 0;
   if (!vi.length) RV.filter = 'all';
   renderReview();
+}
+// plain-language dice summary: who the dice favored, big/bad roll counts, and whether luck or play decided it
+function luckCard(h, S) {
+  const nm = h.names, an = h.an, BIG = 0.2;
+  const big = [0, 0], bad = [0, 0];
+  (an.events || []).forEach((r, k) => { const ev = h.rec[k]; if (!ev || r.luck === undefined || r.luck === null) return; if (r.luck >= BIG) big[ev.p]++; else if (r.luck <= -BIG) bad[ev.p]++; });
+  const net = S[0].luck - S[1].luck, fav = net >= 0 ? 0 : 1, mag = Math.abs(net);
+  const who = p => esc(nm[p]);
+  const head = mag < 0.15 ? 'The dice were about even' : `The dice ${mag < 0.4 ? 'slightly' : mag < 1 ? 'clearly' : 'heavily'} favored ${who(fav) === 'You' ? 'you' : who(fav)}`;
+  const pos = 50 + Math.max(-45, Math.min(45, -net / 1.5 * 45));
+  let verdict = '';
+  const r = h.result;
+  if (r && (r.winner === 0 || r.winner === 1)) {
+    const w = r.winner, l = 1 - w, wn = who(w), wv = wn === 'You' ? 'you' : wn;
+    const luckW = S[w].luck - S[l].luck, skillW = (S[l].totalErr || 0) - (S[w].totalErr || 0);
+    if (luckW < -0.15) verdict = `${wn === 'You' ? 'You' : wn} won <b>despite worse dice</b>.`;
+    else if (luckW > 0.15 && luckW > skillW + 0.1) verdict = `<b>Mostly luck:</b> the dice did more for ${wv} than ${skillW > 0.05 ? 'the better play did' : 'any difference in play'}.`;
+    else if (skillW > 0.05) verdict = `<b>Mostly skill:</b> ${wv} gave away fewer points with mistakes than the dice handed out.`;
+    else verdict = 'A close one: neither the dice nor the mistakes clearly decided it.';
+  }
+  return `<div class="luckCard"><div class="lcHead">${head}</div>
+    <div class="tug"><span style="left:${pos}%"></span></div><div class="tugLab"><span>${who(0)}</span><span>${who(1)}</span></div>
+    <div class="lcRows"><div class="lcH"><span></span><b>${who(0)}</b><b>${who(1)}</b></div><div><span>Big rolls</span><b>${big[0]}</b><b>${big[1]}</b></div><div><span>Bad rolls</span><b>${bad[0]}</b><b>${bad[1]}</b></div></div>
+    ${verdict ? `<div class="lcVerdict">${verdict}</div>` : ''}</div>`;
 }
 function visibleItems() { return RV.items.map((it, i) => i).filter(i => (!RV.mine || RV.items[i].ev.p === 0) && (RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g))); }
 function stepReview(d) { const vi = visibleItems(); const k = vi.indexOf(RV.idx); const n = vi[Math.max(0, Math.min(vi.length - 1, (k < 0 ? 0 : k) + d))]; if (n !== undefined) { RV.idx = n; renderReview(); } }

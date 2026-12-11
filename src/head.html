@@ -277,6 +277,15 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* luck card */
+.luckCard{margin-top:12px;padding:14px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line)}
+.lcHead{font-weight:700;font-size:16px;margin-bottom:10px}
+.tug{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,rgba(74,222,128,.55),rgba(255,255,255,.08) 50%,rgba(240,195,90,.55))}
+.tug span{position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:var(--ink);transform:translate(-50%,-50%);box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.tugLab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:6px 0 10px}
+.lcRows div{display:grid;grid-template-columns:1fr 60px 60px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:14px}.lcRows b{text-align:center}
+.lcRows .lcH{border-top:0;font-size:12px;color:var(--muted)}.lcRows .lcH b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lcVerdict{margin-top:10px;font-size:14px;line-height:1.45}
 /* community */
 .rkn{width:30px;text-align:center;font-size:14px;color:var(--muted);flex:none}.rkn.w{color:#4ade80}.rkn.l{color:#fca5a5}.rkr{width:48px;text-align:right;flex:none}
 .rkhead{border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:700;padding:4px}.rkhead .fname{flex:1}
