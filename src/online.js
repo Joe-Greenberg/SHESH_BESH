@@ -302,7 +302,8 @@ async function applyServer(game, animate) {
     for (const m of L.last.moves) { const c = singleMoves(G.s, ap, m.die).find(x => x.from === m.from && x.to === m.to); if (!c) break; visMove(ap, c); applyMove(G.s, ap, c); layoutAll(true); await sleep(420); if (!ONLINE || ONLINE.version !== game.version) return; }
     await sleep(250);
   }
-  if (L.lastGame && L.lastGame.gameNo !== ONLINE.seenGameNo && ONLINE.seenGameNo !== 0) gameFinishedToast(L.lastGame, L);
+  if (ONLINE.toasted === undefined) ONLINE.toasted = L.lastGame ? L.lastGame.gameNo : 0;
+  else if (L.lastGame && L.lastGame.gameNo > ONLINE.toasted) { ONLINE.toasted = L.lastGame.gameNo; if (L.phase !== 'matchover') gameFinishedToast(L.lastGame, L); }
   ONLINE.seenGameNo = L.gameNo;
   G.s = { pts: L.pts.slice(), bar: L.bar.slice(), off: L.off.slice() };
   G.turn = L.turn; G.dice = L.dice; G.diceCols = L.opening ? [L.turn, L.turn] : [L.turn, L.turn];
@@ -358,7 +359,7 @@ async function syncOnlineHistory() {
   if (!evs || !evs.length) return;
   ONLINE.evSeq = evs[evs.length - 1].seq;
   ONLINE.events = (ONLINE.events || []).concat(evs);
-  const me = ONLINE.me, mp = p => me === 1 ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
+  const me = ONLINE.me, mp = p => (me === 1 && (p === 0 || p === 1)) ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
   let cur = null;
   for (const e of ONLINE.events) {
     if (e.type === 'gamestart') cur = { gameNo: e.payload.gameNo, rec: [] };
@@ -370,7 +371,7 @@ async function syncOnlineHistory() {
       const id = 'o-' + ONLINE.game.id + '-' + cur.gameNo;
       if (!HIST.some(h => h.id === id)) {
         const lg = e.payload;
-        HIST.push({ id, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
+        HIST.push({ id, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
         storeHistory();
         analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
       }
@@ -435,4 +436,18 @@ async function findActiveGame() {
   if (!ME || !MYPROF || ONLINE) return null;
   const { data } = await SB.from('games').select('id,white,black,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(1);
   return data && data[0];
+}
+
+// both players show the same summary: the first one to finish analysing a game stores it (white/black order)
+async function shareSummary(h) {
+  if (!SB || !ME || !h.onlineGame || !h.an) return;
+  const flip = s => [s[1], s[0]];
+  const mine = h.me === 1 ? flip(h.an.summary) : h.an.summary;
+  let { data } = await SB.from('game_reviews').select('summary').eq('game_id', h.onlineGame).eq('game_no', h.gameNo).maybeSingle();
+  if (!data) {
+    const ins = await SB.from('game_reviews').insert({ game_id: h.onlineGame, game_no: h.gameNo, summary: mine, created_by: ME.id });
+    if (ins.error) ({ data } = await SB.from('game_reviews').select('summary').eq('game_id', h.onlineGame).eq('game_no', h.gameNo).maybeSingle());
+    else data = { summary: mine };
+  }
+  if (data && data.summary) { h.sum = h.me === 1 ? flip(data.summary) : data.summary; storeHistory(); }
 }

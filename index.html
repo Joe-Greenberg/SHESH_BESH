@@ -2306,6 +2306,7 @@ function analyzeEntry(h, onProgress) {
     if (!await engineOK()) throw new Error('engine unavailable');
     const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
+    if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
     if (G && G.gid === h.id) renderResult();
     checkUnlocks();
     return an;
@@ -2353,7 +2354,7 @@ function buildReview() {
     if (r.cube) RV.items.push({ kind: 'cube', r, ev, g: r.cube.grade });
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
-  const S = an.summary;
+  const S = h.sum || an.summary;
   const luckTxt = l => l > 0.15 ? `Lucky dice <small>(gained about ${l.toFixed(1)} pts)</small>` : l < -0.15 ? `Unlucky dice <small>(cost about ${(-l).toFixed(1)} pts)</small>` : 'Average dice';
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
   const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
@@ -2369,18 +2370,20 @@ function buildReview() {
       <p><b>Dice luck</b> compares the rolls you got with an average roll in each position, added up over the game.</p>
       <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
     <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
-    <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div><button class="b" id="revNext">Next ›</button></div>
+    <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div>${h.mode === 'pp' ? '' : `<button class="b small" id="revWho">Mine</button>`}<button class="b" id="revNext">Next ›</button></div>
     <div id="revList"></div>`;
   $('revPrev').onclick = () => stepReview(-1);
   $('revNext').onclick = () => stepReview(1);
   $('revFilter').onclick = e => { const v = e.target.dataset.v; if (!v) return; RV.filter = v; const vi = visibleItems(); if (!vi.includes(RV.idx)) RV.idx = vi[0] ?? 0; renderReview(); };
+  RV.mine = h.mode !== 'pp';
+  if ($('revWho')) $('revWho').onclick = () => { RV.mine = !RV.mine; $('revWho').textContent = RV.mine ? 'Mine' : 'Both'; const vi = visibleItems(); if (!vi.includes(RV.idx)) RV.idx = vi[0] ?? 0; renderReview(); };
   RV.filter = 'err';
   const vi = visibleItems();
   RV.idx = vi.length ? vi[0] : 0;
   if (!vi.length) RV.filter = 'all';
   renderReview();
 }
-function visibleItems() { return RV.items.map((it, i) => i).filter(i => RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g)); }
+function visibleItems() { return RV.items.map((it, i) => i).filter(i => (!RV.mine || RV.items[i].ev.p === 0) && (RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g))); }
 function stepReview(d) { const vi = visibleItems(); const k = vi.indexOf(RV.idx); const n = vi[Math.max(0, Math.min(vi.length - 1, (k < 0 ? 0 : k) + d))]; if (n !== undefined) { RV.idx = n; renderReview(); } }
 function itemTitle(it, nm) {
   const ev = it.ev, who = nm[ev.p];
@@ -3404,7 +3407,8 @@ async function applyServer(game, animate) {
     for (const m of L.last.moves) { const c = singleMoves(G.s, ap, m.die).find(x => x.from === m.from && x.to === m.to); if (!c) break; visMove(ap, c); applyMove(G.s, ap, c); layoutAll(true); await sleep(420); if (!ONLINE || ONLINE.version !== game.version) return; }
     await sleep(250);
   }
-  if (L.lastGame && L.lastGame.gameNo !== ONLINE.seenGameNo && ONLINE.seenGameNo !== 0) gameFinishedToast(L.lastGame, L);
+  if (ONLINE.toasted === undefined) ONLINE.toasted = L.lastGame ? L.lastGame.gameNo : 0;
+  else if (L.lastGame && L.lastGame.gameNo > ONLINE.toasted) { ONLINE.toasted = L.lastGame.gameNo; if (L.phase !== 'matchover') gameFinishedToast(L.lastGame, L); }
   ONLINE.seenGameNo = L.gameNo;
   G.s = { pts: L.pts.slice(), bar: L.bar.slice(), off: L.off.slice() };
   G.turn = L.turn; G.dice = L.dice; G.diceCols = L.opening ? [L.turn, L.turn] : [L.turn, L.turn];
@@ -3460,7 +3464,7 @@ async function syncOnlineHistory() {
   if (!evs || !evs.length) return;
   ONLINE.evSeq = evs[evs.length - 1].seq;
   ONLINE.events = (ONLINE.events || []).concat(evs);
-  const me = ONLINE.me, mp = p => me === 1 ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
+  const me = ONLINE.me, mp = p => (me === 1 && (p === 0 || p === 1)) ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
   let cur = null;
   for (const e of ONLINE.events) {
     if (e.type === 'gamestart') cur = { gameNo: e.payload.gameNo, rec: [] };
@@ -3472,7 +3476,7 @@ async function syncOnlineHistory() {
       const id = 'o-' + ONLINE.game.id + '-' + cur.gameNo;
       if (!HIST.some(h => h.id === id)) {
         const lg = e.payload;
-        HIST.push({ id, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
+        HIST.push({ id, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
         storeHistory();
         analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
       }
@@ -3537,6 +3541,20 @@ async function findActiveGame() {
   if (!ME || !MYPROF || ONLINE) return null;
   const { data } = await SB.from('games').select('id,white,black,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(1);
   return data && data[0];
+}
+
+// both players show the same summary: the first one to finish analysing a game stores it (white/black order)
+async function shareSummary(h) {
+  if (!SB || !ME || !h.onlineGame || !h.an) return;
+  const flip = s => [s[1], s[0]];
+  const mine = h.me === 1 ? flip(h.an.summary) : h.an.summary;
+  let { data } = await SB.from('game_reviews').select('summary').eq('game_id', h.onlineGame).eq('game_no', h.gameNo).maybeSingle();
+  if (!data) {
+    const ins = await SB.from('game_reviews').insert({ game_id: h.onlineGame, game_no: h.gameNo, summary: mine, created_by: ME.id });
+    if (ins.error) ({ data } = await SB.from('game_reviews').select('summary').eq('game_id', h.onlineGame).eq('game_no', h.gameNo).maybeSingle());
+    else data = { summary: mine };
+  }
+  if (data && data.summary) { h.sum = h.me === 1 ? flip(data.summary) : data.summary; storeHistory(); }
 }
 
 // ---------- community: lobby (Play / Friends / Players), open games, quick match, watching, chat ----------

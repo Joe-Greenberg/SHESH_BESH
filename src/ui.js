@@ -683,6 +683,7 @@ function analyzeEntry(h, onProgress) {
     if (!await engineOK()) throw new Error('engine unavailable');
     const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
+    if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
     if (G && G.gid === h.id) renderResult();
     checkUnlocks();
     return an;
@@ -730,7 +731,7 @@ function buildReview() {
     if (r.cube) RV.items.push({ kind: 'cube', r, ev, g: r.cube.grade });
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
-  const S = an.summary;
+  const S = h.sum || an.summary;
   const luckTxt = l => l > 0.15 ? `Lucky dice <small>(gained about ${l.toFixed(1)} pts)</small>` : l < -0.15 ? `Unlucky dice <small>(cost about ${(-l).toFixed(1)} pts)</small>` : 'Average dice';
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
   const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
@@ -746,18 +747,20 @@ function buildReview() {
       <p><b>Dice luck</b> compares the rolls you got with an average roll in each position, added up over the game.</p>
       <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
     <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
-    <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div><button class="b" id="revNext">Next ›</button></div>
+    <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div>${h.mode === 'pp' ? '' : `<button class="b small" id="revWho">Mine</button>`}<button class="b" id="revNext">Next ›</button></div>
     <div id="revList"></div>`;
   $('revPrev').onclick = () => stepReview(-1);
   $('revNext').onclick = () => stepReview(1);
   $('revFilter').onclick = e => { const v = e.target.dataset.v; if (!v) return; RV.filter = v; const vi = visibleItems(); if (!vi.includes(RV.idx)) RV.idx = vi[0] ?? 0; renderReview(); };
+  RV.mine = h.mode !== 'pp';
+  if ($('revWho')) $('revWho').onclick = () => { RV.mine = !RV.mine; $('revWho').textContent = RV.mine ? 'Mine' : 'Both'; const vi = visibleItems(); if (!vi.includes(RV.idx)) RV.idx = vi[0] ?? 0; renderReview(); };
   RV.filter = 'err';
   const vi = visibleItems();
   RV.idx = vi.length ? vi[0] : 0;
   if (!vi.length) RV.filter = 'all';
   renderReview();
 }
-function visibleItems() { return RV.items.map((it, i) => i).filter(i => RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g)); }
+function visibleItems() { return RV.items.map((it, i) => i).filter(i => (!RV.mine || RV.items[i].ev.p === 0) && (RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g))); }
 function stepReview(d) { const vi = visibleItems(); const k = vi.indexOf(RV.idx); const n = vi[Math.max(0, Math.min(vi.length - 1, (k < 0 ? 0 : k) + d))]; if (n !== undefined) { RV.idx = n; renderReview(); } }
 function itemTitle(it, nm) {
   const ev = it.ev, who = nm[ev.p];
