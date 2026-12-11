@@ -1668,7 +1668,9 @@ let score = [0, 0];
 let G = null, vis = null, token = 0, aiTok = null;
 const curPos = {};
 
-function names() { return ONLINE ? (ONLINE.spectator ? [ONLINE.white.display_name, ONLINE.opp.display_name] : ['You', ONLINE.opp.display_name]) : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
+// names can end up inside HTML: never let markup characters through
+function plain(t) { return String(t == null ? '' : t).replace(/[<>&"'`]/g, ''); }
+function names() { return ONLINE ? (ONLINE.spectator ? [plain(ONLINE.white.display_name), plain(ONLINE.opp.display_name)] : ['You', plain(ONLINE.opp.display_name)]) : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
 function isAI(p) { return (ONLINE && ONLINE.spectator) || ((settings.mode === 'ai' || !!ONLINE) && p === 1); }
 function canDouble(p) { if (ONLINE && ONLINE.L && (ONLINE.L.crawford || ONLINE.L.matchTo === 1)) return false; return (G.cubeOwner === -1 || G.cubeOwner === p) && G.cube < 64; }
 function need() { return G.required - G.played.length; }
@@ -2383,7 +2385,7 @@ function winBar(pName, p, w) {
   return `<div class="wbar ${p ? 'bb' : 'wb'}"><div class="wfill ${p ? 'b' : 'w'}" style="width:${Math.round(w * 100)}%"></div></div><div class="wlab"><span>${esc(pName)}: ${pct(w)} to win</span><span>${pct(1 - w)}</span></div>`;
 }
 function buildReview() {
-  const h = RV.h, an = h.an, nm = h.names;
+  const h = RV.h, an = h.an, nm = h.names.map(plain);
   RV.items = [];
   an.events.forEach((r, k) => {
     const ev = h.rec[k];
@@ -2421,7 +2423,7 @@ function buildReview() {
 }
 // plain-language dice summary: who the dice favored, big/bad roll counts, and whether luck or play decided it
 function luckCard(h, S) {
-  const nm = h.names, an = h.an, BIG = 0.2;
+  const nm = h.names.map(plain), an = h.an, BIG = 0.2;
   const big = [0, 0], bad = [0, 0];
   (an.events || []).forEach((r, k) => { const ev = h.rec[k]; if (!ev || r.luck === undefined || r.luck === null) return; if (r.luck >= BIG) big[ev.p]++; else if (r.luck <= -BIG) bad[ev.p]++; });
   const net = S[0].luck - S[1].luck, fav = net >= 0 ? 0 : 1, mag = Math.abs(net);
@@ -2473,7 +2475,7 @@ function cubeExplain(it, nm) {
   return { head, why, cost: ok ? '' : `Cost: ${cost}.`, win: c.win, who: D, whoP: doubler };
 }
 function renderReview() {
-  const h = RV.h, nm = h.names, it = RV.items[RV.idx];
+  const h = RV.h, nm = h.names.map(plain), it = RV.items[RV.idx];
   for (const b of $('revFilter').children) b.classList.toggle('on', b.dataset.v === RV.filter);
   const vi = visibleItems();
   $('revList').innerHTML = vi.length ? vi.map(i => { const x = RV.items[i]; return `<button class="ritem${i === RV.idx ? ' on' : ''}" data-i="${i}">${chip(x.ev.p)}<span class="rt">${esc(itemTitle(x, nm))}</span>${gradeChip(x.g)}</button>`; }).join('') : `<p class="empty">No errors in this game. Nice.</p>`;
@@ -2626,7 +2628,6 @@ let PROF = { name: 'Player', avatar: { a: 'fox' }, guest: { name: 'Guest', avata
 function loadProfile() { try { const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (p) PROF = Object.assign(PROF, p, { equip: Object.assign(PROF.equip, p.equip || {}) }); } catch (e) { } }
 function saveProfile() { try { localStorage.setItem(PKEY, JSON.stringify(PROF)); } catch (e) { toast('Couldn\'t save: storage full'); } }
 const curBoard = () => BOARDS[PROF.equip.board] || BOARDS.walnut;
-const curSet = () => CHECKERS[PROF.equip.checkers] || CHECKERS.classic;
 
 // ---------- drawing helpers ----------
 function seeded(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -2729,7 +2730,7 @@ const AVATARS = {
 };
 function avatarSVG(av, size) {
   size = size || 40;
-  if (av && av.photo) return `<img class="avimg" src="${av.photo}" width="${size}" height="${size}" alt="">`;
+  if (av && typeof av.photo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(av.photo)) return `<img class="avimg" src="${av.photo}" width="${size}" height="${size}" alt="">`;
   const A = AVATARS[(av && av.a) || 'fox'] || AVATARS.fox;
   let h = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="avsvg"><circle cx="32" cy="32" r="32" fill="${A.bg}"/>`;
   if (A.robot) {
@@ -3115,7 +3116,7 @@ function renderProfileScreen() {
     img.src = url;
   };
   $('prSave').onclick = async () => {
-    const name = ($('prName').value || '').trim().slice(0, 24) || 'Player';
+    const name = plain(($('prName').value || '').trim()).slice(0, 24) || 'Player';
     $('prErr').textContent = '';
     if (MYPROF) {
       const uname = ($('prUser').value || '').trim().toLowerCase();
@@ -3297,7 +3298,7 @@ function openJoin() {
   $('jOut').onclick = async () => { await SB.auth.signOut(); overlayOpen('authWrap', false); };
   $('jGo').onclick = async () => {
     $('jGo').disabled = true;
-    const { data, error } = await SB.rpc('redeem_invite', { p_code: $('jCode').value, p_username: $('jUser').value, p_display: $('jName').value, p_avatar: PROF.avatar });
+    const { data, error } = await SB.rpc('redeem_invite', { p_code: $('jCode').value, p_username: $('jUser').value, p_display: plain($('jName').value), p_avatar: PROF.avatar });
     if (error) { $('jErr').textContent = error.message.replace(/^.*?:\s/, ''); $('jGo').disabled = false; return; }
     try { localStorage.removeItem('bg-invite'); } catch (e) { }
     overlayOpen('authWrap', false);
@@ -3349,8 +3350,6 @@ async function getProfile(id) {
 }
 function refreshFriendsUI() { renderTabbar(CUR); if (CUR === 'home') renderHome(); if (CUR === 'lobby' && !(NET.tab === 'players' && document.activeElement === $('dirQ'))) renderLobby(); }
 
-function friendsHTML() { return ''; }
-function bindOnlineCard() { }
 async function addFriend() {
   $('pTitle').textContent = 'Add a friend';
   $('pBody').innerHTML = `<p class="mnote">Enter their username. They'll get a friend request.</p><input id="fUser" class="tin" autocapitalize="off" placeholder="username"><p class="mnote" id="fErr"></p>`;
@@ -3389,7 +3388,7 @@ async function sendChallenge(p, len, rated) {
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
-  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id });
+  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id }, p.id);
   clearInterval(NET.chPoll);
   NET.chPoll = setInterval(async () => {
     if (NET.outgoing !== id) { clearInterval(NET.chPoll); return; }
@@ -3521,7 +3520,7 @@ async function onlineAct(action, extra) {
       if (msg !== 'Out of date') toast(msg);
     }
     if (g && g.version >= ONLINE.version) await applyServer(g, false);
-    if (!error && g) notifyPush('turn', { game_id: g.id });
+    if (!error && g && ONLINE) notifyPush('turn', { game_id: g.id }, g.white === ME.id ? g.black : g.white);
   } finally { ONLINE.busy = false; render(); }
 }
 async function resyncOnline() {
@@ -3625,11 +3624,6 @@ function leaveOnline() {
   $('chatWrap').classList.remove('open');
   trackPresence(); loadGames();
 }
-async function findActiveGame() {
-  if (!ME || !MYPROF || ONLINE) return null;
-  const { data } = await SB.from('games').select('id,white,black,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(1);
-  return data && data[0];
-}
 
 // both players show the same summary: the first one to finish analysing a game stores it (white/black order)
 async function shareSummary(h) {
@@ -3708,8 +3702,9 @@ async function fnErr(error) { try { const j = await error.context.json(); return
 // ----- presence and heartbeat -----
 function trackPresence() {
   if (!NET.presence || !ME) return;
-  NET.presence.track({ at: Date.now(), playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
+  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
 }
+document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
   clearInterval(NET.beat);
   SB.rpc('touch');
@@ -4065,7 +4060,7 @@ async function sendChat(text) {
   if (!text || !ONLINE || ONLINE.spectator) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
-  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id });
+  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
   chatIncoming(data);
 }
 function bindChat() {
@@ -4223,7 +4218,14 @@ async function disablePush() {
   pushOn = false; toast('Notifications off');
 }
 // tell the other player about something you just did (the server checks it really happened)
-function notifyPush(type, data) { try { if (SB && ME && MYPROF) SB.functions.invoke('push', { body: { type, ...(data || {}) } }).catch(() => { }); } catch (e) { } }
+// skip it when that person has the app open on screen right now: they already see it in the app
+function notifyPush(type, data, toUser) {
+  try {
+    if (!SB || !ME || !MYPROF) return;
+    if (toUser && NET.presMeta[toUser] && NET.presMeta[toUser].visible) return;
+    SB.functions.invoke('push', { body: { type, ...(data || {}) } }).catch(() => { });
+  } catch (e) { }
+}
 
 // open a game from a notification tap (?game=ID or a message from the service worker)
 function openFromUrl(u) {

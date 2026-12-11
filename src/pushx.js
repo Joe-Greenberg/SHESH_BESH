@@ -54,7 +54,14 @@ async function disablePush() {
   pushOn = false; toast('Notifications off');
 }
 // tell the other player about something you just did (the server checks it really happened)
-function notifyPush(type, data) { try { if (SB && ME && MYPROF) SB.functions.invoke('push', { body: { type, ...(data || {}) } }).catch(() => { }); } catch (e) { } }
+// skip it when that person has the app open on screen right now: they already see it in the app
+function notifyPush(type, data, toUser) {
+  try {
+    if (!SB || !ME || !MYPROF) return;
+    if (toUser && NET.presMeta[toUser] && NET.presMeta[toUser].visible) return;
+    SB.functions.invoke('push', { body: { type, ...(data || {}) } }).catch(() => { });
+  } catch (e) { }
+}
 
 // open a game from a notification tap (?game=ID or a message from the service worker)
 function openFromUrl(u) {

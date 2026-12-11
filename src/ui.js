@@ -11,7 +11,9 @@ let score = [0, 0];
 let G = null, vis = null, token = 0, aiTok = null;
 const curPos = {};
 
-function names() { return ONLINE ? (ONLINE.spectator ? [ONLINE.white.display_name, ONLINE.opp.display_name] : ['You', ONLINE.opp.display_name]) : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
+// names can end up inside HTML: never let markup characters through
+function plain(t) { return String(t == null ? '' : t).replace(/[<>&"'`]/g, ''); }
+function names() { return ONLINE ? (ONLINE.spectator ? [plain(ONLINE.white.display_name), plain(ONLINE.opp.display_name)] : ['You', plain(ONLINE.opp.display_name)]) : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
 function isAI(p) { return (ONLINE && ONLINE.spectator) || ((settings.mode === 'ai' || !!ONLINE) && p === 1); }
 function canDouble(p) { if (ONLINE && ONLINE.L && (ONLINE.L.crawford || ONLINE.L.matchTo === 1)) return false; return (G.cubeOwner === -1 || G.cubeOwner === p) && G.cube < 64; }
 function need() { return G.required - G.played.length; }
@@ -726,7 +728,7 @@ function winBar(pName, p, w) {
   return `<div class="wbar ${p ? 'bb' : 'wb'}"><div class="wfill ${p ? 'b' : 'w'}" style="width:${Math.round(w * 100)}%"></div></div><div class="wlab"><span>${esc(pName)}: ${pct(w)} to win</span><span>${pct(1 - w)}</span></div>`;
 }
 function buildReview() {
-  const h = RV.h, an = h.an, nm = h.names;
+  const h = RV.h, an = h.an, nm = h.names.map(plain);
   RV.items = [];
   an.events.forEach((r, k) => {
     const ev = h.rec[k];
@@ -764,7 +766,7 @@ function buildReview() {
 }
 // plain-language dice summary: who the dice favored, big/bad roll counts, and whether luck or play decided it
 function luckCard(h, S) {
-  const nm = h.names, an = h.an, BIG = 0.2;
+  const nm = h.names.map(plain), an = h.an, BIG = 0.2;
   const big = [0, 0], bad = [0, 0];
   (an.events || []).forEach((r, k) => { const ev = h.rec[k]; if (!ev || r.luck === undefined || r.luck === null) return; if (r.luck >= BIG) big[ev.p]++; else if (r.luck <= -BIG) bad[ev.p]++; });
   const net = S[0].luck - S[1].luck, fav = net >= 0 ? 0 : 1, mag = Math.abs(net);
@@ -816,7 +818,7 @@ function cubeExplain(it, nm) {
   return { head, why, cost: ok ? '' : `Cost: ${cost}.`, win: c.win, who: D, whoP: doubler };
 }
 function renderReview() {
-  const h = RV.h, nm = h.names, it = RV.items[RV.idx];
+  const h = RV.h, nm = h.names.map(plain), it = RV.items[RV.idx];
   for (const b of $('revFilter').children) b.classList.toggle('on', b.dataset.v === RV.filter);
   const vi = visibleItems();
   $('revList').innerHTML = vi.length ? vi.map(i => { const x = RV.items[i]; return `<button class="ritem${i === RV.idx ? ' on' : ''}" data-i="${i}">${chip(x.ev.p)}<span class="rt">${esc(itemTitle(x, nm))}</span>${gradeChip(x.g)}</button>`; }).join('') : `<p class="empty">No errors in this game. Nice.</p>`;
@@ -969,7 +971,6 @@ let PROF = { name: 'Player', avatar: { a: 'fox' }, guest: { name: 'Guest', avata
 function loadProfile() { try { const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (p) PROF = Object.assign(PROF, p, { equip: Object.assign(PROF.equip, p.equip || {}) }); } catch (e) { } }
 function saveProfile() { try { localStorage.setItem(PKEY, JSON.stringify(PROF)); } catch (e) { toast('Couldn\'t save: storage full'); } }
 const curBoard = () => BOARDS[PROF.equip.board] || BOARDS.walnut;
-const curSet = () => CHECKERS[PROF.equip.checkers] || CHECKERS.classic;
 
 // ---------- drawing helpers ----------
 function seeded(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -1072,7 +1073,7 @@ const AVATARS = {
 };
 function avatarSVG(av, size) {
   size = size || 40;
-  if (av && av.photo) return `<img class="avimg" src="${av.photo}" width="${size}" height="${size}" alt="">`;
+  if (av && typeof av.photo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(av.photo)) return `<img class="avimg" src="${av.photo}" width="${size}" height="${size}" alt="">`;
   const A = AVATARS[(av && av.a) || 'fox'] || AVATARS.fox;
   let h = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="avsvg"><circle cx="32" cy="32" r="32" fill="${A.bg}"/>`;
   if (A.robot) {
@@ -1458,7 +1459,7 @@ function renderProfileScreen() {
     img.src = url;
   };
   $('prSave').onclick = async () => {
-    const name = ($('prName').value || '').trim().slice(0, 24) || 'Player';
+    const name = plain(($('prName').value || '').trim()).slice(0, 24) || 'Player';
     $('prErr').textContent = '';
     if (MYPROF) {
       const uname = ($('prUser').value || '').trim().toLowerCase();

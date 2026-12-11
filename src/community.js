@@ -20,8 +20,9 @@ async function fnErr(error) { try { const j = await error.context.json(); return
 // ----- presence and heartbeat -----
 function trackPresence() {
   if (!NET.presence || !ME) return;
-  NET.presence.track({ at: Date.now(), playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
+  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
 }
+document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
   clearInterval(NET.beat);
   SB.rpc('touch');
@@ -377,7 +378,7 @@ async function sendChat(text) {
   if (!text || !ONLINE || ONLINE.spectator) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
-  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id });
+  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
   chatIncoming(data);
 }
 function bindChat() {

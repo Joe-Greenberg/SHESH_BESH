@@ -19,9 +19,7 @@ self.addEventListener('push', e => {
   let n = {};
   try { n = e.data ? e.data.json() : {}; } catch (err) { n = { title: 'Shesh Besh', body: e.data ? e.data.text() : '' }; }
   e.waitUntil((async () => {
-    // skip the banner if the app is open and on screen: it shows its own alerts
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (n.tag !== 'test' && wins.some(w => w.visibilityState === 'visible' && w.focused)) return;
+    // always show it: iPhone and Chrome require a visible notification for every push (senders skip people who have the app open)
     await self.registration.showNotification(n.title || 'Shesh Besh', {
       body: n.body || '', tag: n.tag, renotify: !!n.tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: n.url || '/' },
     });

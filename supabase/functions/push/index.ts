@@ -95,8 +95,9 @@ Deno.serve(async (req) => {
       // at most one open-game alert per player every 10 minutes
       const { count } = await admin.from('open_seats').select('id', { count: 'exact', head: true }).eq('user_id', me).neq('id', b.seat_id).gt('created_at', new Date(Date.now() - 600000).toISOString());
       if ((count || 0) > 0) return json({ sent: 0 });
+      // people active in the last 14 days, minus anyone with the app open right now (they see it in the app)
       const since = new Date(Date.now() - 14 * 864e5).toISOString();
-      const { data: ppl } = await admin.from('profiles').select('id').eq('match_alerts', true).neq('id', me).gt('last_seen', since).limit(100);
+      const { data: ppl } = await admin.from('profiles').select('id').eq('match_alerts', true).neq('id', me).gt('last_seen', since).lt('last_seen', new Date(Date.now() - 70000).toISOString()).limit(100);
       const { data: blocks } = await admin.from('friendships').select('a,b').eq('status', 'blocked').or(`a.eq.${me},b.eq.${me}`);
       const blocked = new Set((blocks || []).map((x: any) => x.a === me ? x.b : x.a));
       const ids = (ppl || []).map((x: any) => x.id).filter((id: string) => !blocked.has(id));

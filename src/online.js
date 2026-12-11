@@ -124,7 +124,7 @@ function openJoin() {
   $('jOut').onclick = async () => { await SB.auth.signOut(); overlayOpen('authWrap', false); };
   $('jGo').onclick = async () => {
     $('jGo').disabled = true;
-    const { data, error } = await SB.rpc('redeem_invite', { p_code: $('jCode').value, p_username: $('jUser').value, p_display: $('jName').value, p_avatar: PROF.avatar });
+    const { data, error } = await SB.rpc('redeem_invite', { p_code: $('jCode').value, p_username: $('jUser').value, p_display: plain($('jName').value), p_avatar: PROF.avatar });
     if (error) { $('jErr').textContent = error.message.replace(/^.*?:\s/, ''); $('jGo').disabled = false; return; }
     try { localStorage.removeItem('bg-invite'); } catch (e) { }
     overlayOpen('authWrap', false);
@@ -176,8 +176,6 @@ async function getProfile(id) {
 }
 function refreshFriendsUI() { renderTabbar(CUR); if (CUR === 'home') renderHome(); if (CUR === 'lobby' && !(NET.tab === 'players' && document.activeElement === $('dirQ'))) renderLobby(); }
 
-function friendsHTML() { return ''; }
-function bindOnlineCard() { }
 async function addFriend() {
   $('pTitle').textContent = 'Add a friend';
   $('pBody').innerHTML = `<p class="mnote">Enter their username. They'll get a friend request.</p><input id="fUser" class="tin" autocapitalize="off" placeholder="username"><p class="mnote" id="fErr"></p>`;
@@ -216,7 +214,7 @@ async function sendChallenge(p, len, rated) {
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
-  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id });
+  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id }, p.id);
   clearInterval(NET.chPoll);
   NET.chPoll = setInterval(async () => {
     if (NET.outgoing !== id) { clearInterval(NET.chPoll); return; }
@@ -348,7 +346,7 @@ async function onlineAct(action, extra) {
       if (msg !== 'Out of date') toast(msg);
     }
     if (g && g.version >= ONLINE.version) await applyServer(g, false);
-    if (!error && g) notifyPush('turn', { game_id: g.id });
+    if (!error && g && ONLINE) notifyPush('turn', { game_id: g.id }, g.white === ME.id ? g.black : g.white);
   } finally { ONLINE.busy = false; render(); }
 }
 async function resyncOnline() {
@@ -451,11 +449,6 @@ function leaveOnline() {
   if ($('chatBtn')) $('chatBtn').hidden = true;
   $('chatWrap').classList.remove('open');
   trackPresence(); loadGames();
-}
-async function findActiveGame() {
-  if (!ME || !MYPROF || ONLINE) return null;
-  const { data } = await SB.from('games').select('id,white,black,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(1);
-  return data && data[0];
 }
 
 // both players show the same summary: the first one to finish analysing a game stores it (white/black order)
