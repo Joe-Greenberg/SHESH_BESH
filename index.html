@@ -278,6 +278,8 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 .rcard,#modal,.sheetC{font-family:inherit}
 
 /* community */
+.rkn{width:30px;text-align:center;font-size:14px;color:var(--muted);flex:none}.rkn.w{color:#4ade80}.rkn.l{color:#fca5a5}.rkr{width:48px;text-align:right;flex:none}
+.rkhead{border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:700;padding:4px}.rkhead .fname{flex:1}
 .rankChip{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-radius:999px;background:rgba(240,195,90,.12);color:var(--gold);border:1px solid rgba(240,195,90,.35);font:700 15px inherit;flex:none}.rankChip b{color:var(--ink)}
 #lPane{display:flex;flex-direction:column;gap:14px}#lPane>*{flex-shrink:0}
 .sect>.b{width:100%;max-width:none;margin-top:10px;height:48px}
@@ -3851,10 +3853,15 @@ async function shareMyLink() {
 }
 async function openRankings() {
   const { data } = await SB.rpc('player_directory', { p_q: '', p_scope: 'all', p_limit: 200 });
-  const full = [...(data || []), { ...MYPROF, id: ME.id }].sort((a, b) => b.rating - a.rating), all = full.slice(0, 50);
-  const rows = all.map((p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 32)}<span class="fname"><b>${esc(p.display_name)}</b><small>${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small></span><b>${Math.round(p.rating)}</b></div>`).join('');
+  const meRow = { ...MYPROF, id: ME.id };
+  // only players with at least one rated match are ranked
+  const full = [...(data || []), meRow].filter(p => p.rated_games > 0).sort((a, b) => b.rating - a.rating), all = full.slice(0, 50);
   const pos = full.findIndex(p => p.id === ME.id) + 1;
-  await modal('Rankings', `${pos ? `<p class="mnote">You're <b>#${pos}</b> of ${full.length}.</p>` : ''}<div class="rklist">${rows}</div><p class="mnote">Everyone starts at 1500. Rated games between members count; games against the computer don't. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
+  const row = (p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 30)}<span class="fname"><b>${esc(p.display_name)}</b>${p.rated_games < 10 ? '<small>provisional</small>' : ''}</span><span class="rkn">${p.wins + p.losses}</span><span class="rkn w">${p.wins}</span><span class="rkn l">${p.losses}</span><b class="rkr">${Math.round(p.rating)}</b></div>`;
+  const head = `<div class="rkrow rkhead"><span class="rk">#</span><span class="fname">Player</span><span class="rkn">GP</span><span class="rkn">W</span><span class="rkn">L</span><span class="rkr">Rating</span></div>`;
+  const note = pos ? `You're <b>#${pos}</b> of ${full.length}.` : `You'll be ranked after your first rated match.`;
+  await modal('Rankings', `<p class="mnote">${note}</p>${all.length ? head + `<div class="rklist">${all.map(row).join('')}</div>` : '<p class="mnote pad">No one has played a rated match yet.</p>'}
+    <p class="mnote">GP = matches played, W = won, L = lost. Everyone starts at 1500 and is provisional for their first 10 rated matches. Games against the computer don't count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
 }
 
 // ----- player card -----
