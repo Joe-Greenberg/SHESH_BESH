@@ -280,6 +280,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 /* rolling while the server answers */
 #dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
 @keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
+header #dicebox{cursor:pointer;width:auto;min-width:72px;padding:0 8px}header #dicebox .die{width:30px;height:30px}header #dicebox .die.next{filter:drop-shadow(0 0 4px #f2c14e)}header #dicebox .die.used{opacity:.35}
 /* calmer home */
 .brand.slim .hero{max-height:150px}.brand.slim .hero .sboard{margin-top:-6%}.brand.slim h1{font-size:28px;padding:30px 0 10px}
 .reqPill{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 16px;border-radius:14px;border:1px solid rgba(242,193,78,.35);background:rgba(242,193,78,.08);color:var(--ink);font:inherit;font-weight:600;font-size:14px}

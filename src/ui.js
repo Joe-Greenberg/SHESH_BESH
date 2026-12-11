@@ -115,6 +115,12 @@ function fitBoard(force) {
 // the dice sit on the board: right half on your turn, left half on the opponent's
 function placeDice() {
   const box = $('dicebox'), svg = $('board'); if (!box || !svg || !G) return;
+  if (settings.diceSpot === 'top') { // the original spot, top right next to the players
+    const hd = document.querySelector('#app > header');
+    if (box.parentNode !== hd) { hd.appendChild(box); box.style.left = box.style.top = ''; }
+    return;
+  }
+  if (box.parentNode !== svg.parentNode) svg.parentNode.insertBefore(box, svg);
   const r = svg.getBoundingClientRect(), mr = svg.parentNode.getBoundingClientRect();
   const k = Math.min(r.width / W, r.height / H), ox = r.left - mr.left + (r.width - W * k) / 2, oy = r.top - mr.top + (r.height - H * k) / 2;
   const side = G.turn === 1 && !(G.phase === 'opening') ? 3 : 10;
@@ -1530,6 +1536,7 @@ function renderProfileScreen() {
     <div class="sect"><h3>Game</h3><div class="card">
       <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
       <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
+      <label class="t">Dice</label><div class="seg" id="sDice"><button data-v="board" class="${settings.diceSpot !== 'top' ? 'on' : ''}">On the board</button><button data-v="top" class="${settings.diceSpot === 'top' ? 'on' : ''}">Top corner</button></div>
       <label class="toggle"><input type="checkbox" id="sTapMove" ${settings.tapMove !== 'pick' ? 'checked' : ''}><span></span>One-tap moves (tap a checker to move it by the left die; tap the dice to swap)</label>
       <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
@@ -1578,6 +1585,7 @@ function renderProfileScreen() {
   };
   $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); for (const b of $('sLevel').children) b.classList.toggle('on', b.dataset.v === v); } };
   $('sCoach').onchange = e => { settings.coach = e.target.checked; save(); render(); };
+  $('sDice').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.diceSpot = v; save(); for (const b of $('sDice').children) b.classList.toggle('on', b.dataset.v === v); if (G) placeDice(); };
   $('sTapMove').onchange = e => { settings.tapMove = e.target.checked ? 'auto' : 'pick'; save(); };
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');

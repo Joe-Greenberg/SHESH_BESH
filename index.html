@@ -280,6 +280,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 /* rolling while the server answers */
 #dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
 @keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
+header #dicebox{cursor:pointer;width:auto;min-width:72px;padding:0 8px}header #dicebox .die{width:30px;height:30px}header #dicebox .die.next{filter:drop-shadow(0 0 4px #f2c14e)}header #dicebox .die.used{opacity:.35}
 /* calmer home */
 .brand.slim .hero{max-height:150px}.brand.slim .hero .sboard{margin-top:-6%}.brand.slim h1{font-size:28px;padding:30px 0 10px}
 .reqPill{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 16px;border-radius:14px;border:1px solid rgba(242,193,78,.35);background:rgba(242,193,78,.08);color:var(--ink);font:inherit;font-weight:600;font-size:14px}
@@ -1830,6 +1831,12 @@ function fitBoard(force) {
 // the dice sit on the board: right half on your turn, left half on the opponent's
 function placeDice() {
   const box = $('dicebox'), svg = $('board'); if (!box || !svg || !G) return;
+  if (settings.diceSpot === 'top') { // the original spot, top right next to the players
+    const hd = document.querySelector('#app > header');
+    if (box.parentNode !== hd) { hd.appendChild(box); box.style.left = box.style.top = ''; }
+    return;
+  }
+  if (box.parentNode !== svg.parentNode) svg.parentNode.insertBefore(box, svg);
   const r = svg.getBoundingClientRect(), mr = svg.parentNode.getBoundingClientRect();
   const k = Math.min(r.width / W, r.height / H), ox = r.left - mr.left + (r.width - W * k) / 2, oy = r.top - mr.top + (r.height - H * k) / 2;
   const side = G.turn === 1 && !(G.phase === 'opening') ? 3 : 10;
@@ -3245,6 +3252,7 @@ function renderProfileScreen() {
     <div class="sect"><h3>Game</h3><div class="card">
       <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
       <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
+      <label class="t">Dice</label><div class="seg" id="sDice"><button data-v="board" class="${settings.diceSpot !== 'top' ? 'on' : ''}">On the board</button><button data-v="top" class="${settings.diceSpot === 'top' ? 'on' : ''}">Top corner</button></div>
       <label class="toggle"><input type="checkbox" id="sTapMove" ${settings.tapMove !== 'pick' ? 'checked' : ''}><span></span>One-tap moves (tap a checker to move it by the left die; tap the dice to swap)</label>
       <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
@@ -3293,6 +3301,7 @@ function renderProfileScreen() {
   };
   $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); for (const b of $('sLevel').children) b.classList.toggle('on', b.dataset.v === v); } };
   $('sCoach').onchange = e => { settings.coach = e.target.checked; save(); render(); };
+  $('sDice').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.diceSpot = v; save(); for (const b of $('sDice').children) b.classList.toggle('on', b.dataset.v === v); if (G) placeDice(); };
   $('sTapMove').onchange = e => { settings.tapMove = e.target.checked ? 'auto' : 'pick'; save(); };
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');
