@@ -1445,7 +1445,7 @@ function renderProfileScreen() {
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');
   $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
-  if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
+  if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
   if ($('sIn')) $('sIn').onclick = openSignIn;
 }
 

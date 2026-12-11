@@ -3033,7 +3033,7 @@ function renderProfileScreen() {
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');
   $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
-  if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
+  if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
   if ($('sIn')) $('sIn').onclick = openSignIn;
 }
 
@@ -3073,7 +3073,7 @@ async function initOnline() {
   const inv = new URLSearchParams(location.search).get('invite');
   if (inv) { try { localStorage.setItem('bg-invite', inv); } catch (e) { } history.replaceState(null, '', location.pathname); }
   const { data } = await SB.auth.getSession();
-  SB.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
+  SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') { setTimeout(openNewPassword, 0); return; } if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
   let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
   if (data.session) await afterSignIn(data.session.user);
   else if (inv || !offline) openSignIn();
@@ -3085,41 +3085,73 @@ function authChrome() {
   $('authLogo').innerHTML = `<img src="icons/icon-192.png" width="96" height="96" alt="" onerror="this.remove()">`;
   $('authOffline').onclick = () => { try { localStorage.setItem('bg-offline', '1'); } catch (e) { } overlayOpen('authWrap', false); showScreen(CUR); };
 }
-function openSignIn() {
+function openSignIn(startMode) {
   authChrome();
-  let email = '';
-  const step1 = () => {
-    $('authBody').innerHTML = `<p>Enter your email. We'll send you a 6-digit code. No password needed, and you'll stay signed in on this device.</p>
-      <input id="aEmail" class="tin" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(email)}">
-      <button class="b primary big" id="aSend">Send code</button><p class="mnote" id="aErr"></p>`;
-    $('aSend').onclick = async () => {
+  let email = '', hasInvite = false;
+  try { hasInvite = !!localStorage.getItem('bg-invite'); } catch (e) { }
+  let mode = (typeof startMode === 'string' && startMode) || (hasInvite ? 'up' : 'in');
+  const done = async user => {
+    overlayOpen('authWrap', false);
+    try { localStorage.removeItem('bg-offline'); } catch (e) { }
+    await afterSignIn(user);
+  };
+  const draw = () => {
+    const up = mode === 'up';
+    $('authBody').innerHTML = `
+      <div class="seg" id="aMode"><button data-v="in" class="${up ? '' : 'on'}">Sign in</button><button data-v="up" class="${up ? 'on' : ''}">Create account</button></div>
+      ${up ? `<p class="mnote">${hasInvite ? 'Your invite is saved. Make an account to join.' : 'You\'ll need an invite code from a friend after this.'}</p>` : ''}
+      <label class="t" for="aEmail">Email</label>
+      <input id="aEmail" class="tin" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@example.com" value="${esc(email)}">
+      <label class="t" for="aPass">Password${up ? ' (8+ characters)' : ''}</label>
+      <input id="aPass" class="tin" type="password" autocomplete="${up ? 'new-password' : 'current-password'}">
+      <button class="b primary big" id="aGo">${up ? 'Create account' : 'Sign in'}</button>
+      ${up ? '' : '<button class="rLink" id="aForgot">Forgot password?</button>'}
+      <p class="mnote" id="aErr"></p>`;
+    $('aMode').onclick = e => { const v = e.target.dataset.v; if (v && v !== mode) { email = $('aEmail').value.trim(); mode = v; draw(); } };
+    const err = t => { $('aErr').textContent = t; $('aGo').disabled = false; };
+    $('aPass').onkeydown = e => { if (e.key === 'Enter') $('aGo').click(); };
+    $('aGo').onclick = async () => {
       email = $('aEmail').value.trim();
-      if (!/^\S+@\S+\.\S+$/.test(email)) { $('aErr').textContent = 'Enter a valid email.'; return; }
-      $('aSend').disabled = true;
-      const { error } = await SB.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-      if (error) { $('aErr').textContent = error.message; $('aSend').disabled = false; return; }
-      step2();
+      const password = $('aPass').value;
+      if (!/^\S+@\S+\.\S+$/.test(email)) return err('Enter a valid email.');
+      if (up && password.length < 8) return err('Use at least 8 characters.');
+      if (!password) return err('Enter your password.');
+      $('aGo').disabled = true;
+      if (up) {
+        const { data, error } = await SB.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+        if (error) return err(/registered|exists/i.test(error.message) ? 'That email already has an account. Sign in instead.' : error.message);
+        if (!data.session) { $('authBody').innerHTML = `<p>Check <b>${esc(email)}</b> for a confirmation email, tap the link, then come back and sign in.</p><button class="b primary big" id="aOk">Sign in</button>`; $('aOk').onclick = () => { mode = 'in'; draw(); }; return; }
+        await done(data.user);
+      } else {
+        const { data, error } = await SB.auth.signInWithPassword({ email, password });
+        if (error) return err(/confirm/i.test(error.message) ? 'Confirm your email first (check your inbox).' : 'Wrong email or password.');
+        await done(data.user);
+      }
+    };
+    if ($('aForgot')) $('aForgot').onclick = async () => {
+      email = $('aEmail').value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(email)) return err('Enter your email above first.');
+      const { error } = await SB.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      $('aErr').textContent = error ? error.message : 'If that email has an account, a reset link is on its way.';
     };
   };
-  const step2 = () => {
-    $('authBody').innerHTML = `<p>We sent a code to <b>${esc(email)}</b>. Enter it below.</p>
-      <input id="aCode" class="tin code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456">
-      <button class="b primary big" id="aVerify">Sign in</button>
-      <button class="rLink" id="aBack">Use a different email</button><p class="mnote" id="aErr"></p>`;
-    $('aCode').focus();
-    $('aBack').onclick = step1;
-    $('aVerify').onclick = async () => {
-      const token = $('aCode').value.replace(/\D/g, '');
-      $('aVerify').disabled = true;
-      const { data, error } = await SB.auth.verifyOtp({ email, token, type: 'email' });
-      if (error) { $('aErr').textContent = 'That code didn\'t work. Check it or request a new one.'; $('aVerify').disabled = false; return; }
-      overlayOpen('authWrap', false);
-      try { localStorage.removeItem('bg-offline'); } catch (e) { }
-      await afterSignIn(data.user);
-    };
-  };
-  step1();
+  draw();
   overlayOpen('authWrap', true);
+}
+function openNewPassword() {
+  authChrome();
+  $('authBody').innerHTML = `<p>Choose a new password.</p>
+    <input id="nPass" class="tin" type="password" autocomplete="new-password" placeholder="8+ characters">
+    <button class="b primary big" id="nGo">Save password</button><p class="mnote" id="nErr"></p>`;
+  overlayOpen('authWrap', true);
+  $('nGo').onclick = async () => {
+    const p = $('nPass').value;
+    if (p.length < 8) { $('nErr').textContent = 'Use at least 8 characters.'; return; }
+    const { data, error } = await SB.auth.updateUser({ password: p });
+    if (error) { $('nErr').textContent = error.message; return; }
+    overlayOpen('authWrap', false); toast('Password updated');
+    await afterSignIn(data.user);
+  };
 }
 
 async function afterSignIn(user) {
@@ -3219,7 +3251,7 @@ function bindOnlineCard() {
   if (b('oSignIn')) b('oSignIn').onclick = openSignIn;
   if (b('oJoin')) b('oJoin').onclick = openJoin;
   if (b('oResume')) b('oResume').onclick = () => go('game');
-  if (b('oOut')) b('oOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) await SB.auth.signOut(); };
+  if (b('oOut')) b('oOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) await SB.auth.signOut(); };
   if (b('oAdd')) b('oAdd').onclick = addFriend;
   if (b('oInvite')) b('oInvite').onclick = shareInvite;
   if (b('oRank')) b('oRank').onclick = openRankings;
