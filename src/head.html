@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0f1513">
-<title>Backgammon</title>
+<title>Shesh Besh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -216,6 +218,64 @@ main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
 .rklist{max-height:55vh;overflow-y:auto}.rkrow{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line)}.rkrow.me{background:rgba(242,193,78,.08);border-radius:10px}
 .rkrow svg,.rkrow img{border-radius:50%}.rkrow .rk{width:22px;text-align:center;color:var(--muted);font-weight:700}.rkrow .fname{flex:1}.rkrow .fname small{display:block;color:var(--muted);font-size:12px}
 .minfo{display:inline-block;font-size:12px;color:var(--gold);margin-right:6px}
+
+/* ===== premium layer ===== */
+:root{--bg:#0a0e0d;--panel:#141b19;--panel2:#18211e;--line:rgba(255,255,255,.08);--ink:#f2f4f1;--muted:#93a39c;--gold:#f0c35a;--gold2:#c9922e;--goldInk:#1b1404}
+html,body{font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg)}
+body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) fixed}
+.b{font-family:inherit;letter-spacing:.005em;border-color:var(--line);background:linear-gradient(180deg,#1c2623,#151d1a);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.b.primary{background:linear-gradient(180deg,#f7d57a 0%,#e5b24a 55%,#cf9634 100%);border:0;color:var(--goldInk);box-shadow:0 10px 24px -10px rgba(240,195,90,.55),inset 0 1px 0 rgba(255,255,255,.5)}
+.b.primary:active{filter:brightness(.95)}
+.b.primary,.b.big{font-weight:700;font-size:17px}
+.card,.modeCard,.contCard,.scol,.tile,.sitem,#revDetail,.fig{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);box-shadow:0 12px 30px -18px rgba(0,0,0,.8)}
+.screen{z-index:6}#review{z-index:8}.auth{z-index:10}
+.screen{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%)}
+.screen .ovBody{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px);max-width:560px;display:flex;flex-direction:column;gap:14px}
+.screen .ovBody>*{flex-shrink:0}
+.screenHead{display:flex;align-items:center;gap:10px;min-height:48px}.screenHead h2{margin:0;font-size:26px;font-weight:800;letter-spacing:-.01em;flex:1}
+.iconBtn{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--ink);flex:none}
+.homeTop{display:flex;align-items:center;gap:10px}
+.meBtn{flex:1;display:flex;align-items:center;gap:12px;background:transparent;border:0;color:var(--ink);text-align:left;font:inherit;padding:4px;min-width:0}
+.meBtn svg,.meBtn img{border-radius:50%;box-shadow:0 0 0 2px rgba(240,195,90,.7),0 6px 16px rgba(0,0,0,.5);flex:none}
+.meBtn b{display:block;font-size:17px;font-weight:700}.meBtn small{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meBtn span{min-width:0}
+.brand{position:relative;margin:2px 0 4px}.brand .hero{border-radius:20px;overflow:hidden;box-shadow:0 24px 50px -18px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06)}
+.brand h1{position:absolute;left:0;right:0;bottom:-2px;margin:0;text-align:center;font-size:34px;font-weight:800;letter-spacing:-.02em;padding:40px 0 14px;background:linear-gradient(180deg,transparent,rgba(10,14,13,.92) 70%);border-radius:0 0 20px 20px;background-clip:padding-box}
+.contCard,.modeCard{display:flex;align-items:center;gap:14px;width:100%;padding:16px;border-radius:20px;color:var(--ink);text-align:left;font:inherit}
+.modeCard.col{flex-direction:column;align-items:stretch;gap:12px}.mRow{display:flex;align-items:center;gap:14px}
+.mIcon{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:rgba(255,255,255,.06);color:var(--gold);flex:none}
+.mText{flex:1;min-width:0}.mText b,.contCard b{display:block;font-size:18px;font-weight:700}.mText small,.contCard small{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.modeCard>svg,.contCard>svg{color:var(--muted);flex:none}
+.modeCard.gold{background:linear-gradient(135deg,rgba(240,195,90,.22),rgba(240,195,90,.06) 60%),linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.02));border-color:rgba(240,195,90,.35)}
+.modeCard.gold .mIcon{background:linear-gradient(180deg,#f7d57a,#cf9634);color:var(--goldInk)}
+.contCard{border-color:rgba(74,222,128,.35)}.contCard span:nth-child(2){flex:1}
+.pulseDot{width:10px;height:10px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:pulseD 1.8s infinite;flex:none}
+@keyframes pulseD{70%{box-shadow:0 0 0 10px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:7;display:none;justify-content:space-around;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);background:rgba(12,17,15,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+#tabbar.open{display:flex}
+.tab{position:relative;flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:var(--muted);font:600 11px inherit;padding:4px 0;min-height:48px}
+.tab.on{color:var(--gold)}.tab .badge{position:absolute;top:0;left:55%;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 5px}
+.sect h3{margin:6px 4px 8px;font-size:13px;font-weight:700;text-transform:none;color:var(--muted)}
+.card.flush{padding:4px 14px}.card.center{text-align:center}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.row3 .b{max-width:none;height:48px;font-size:14px}
+.fgo.dim{color:var(--muted)}
+.profHero{display:flex;flex-direction:column;align-items:center;gap:12px;padding:4px 0}
+.bigAv{position:relative;background:none;border:0;padding:0;border-radius:50%}.bigAv svg,.bigAv img{border-radius:50%;box-shadow:0 0 0 3px rgba(240,195,90,.8),0 16px 36px rgba(0,0,0,.6);display:block}
+.avEdit{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);background:var(--gold);color:var(--goldInk);font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px}
+.statline{display:flex;gap:26px}.statline span{display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--muted)}.statline b{font-size:20px;color:var(--ink)}
+.card label.t{display:block;font-size:13px;color:var(--muted);margin:2px 0 0}
+.atwrap{display:flex;align-items:center;gap:0;position:relative}.atwrap span{position:absolute;left:14px;color:var(--muted);font-weight:700}.atwrap .tin{padding-left:32px}
+.listBtn{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:600 16px inherit;padding:14px 2px;min-height:52px;text-align:left}
+.listBtn:first-child{border-top:0}.listBtn.danger{color:#fca5a5}.listBtn svg{color:var(--muted)}
+.card .toggle{color:var(--ink);font-size:15px}
+.seg{border-radius:14px}.seg button{font-family:inherit;border-radius:11px}
+.auth{background:radial-gradient(120% 70% at 50% 0%,#1d3a30 0%,var(--bg) 60%);align-items:center;justify-content:center;overflow-y:auto}
+.authInner{width:100%;max-width:420px;padding:calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;align-items:center;gap:10px;margin:auto}
+.authLogo{width:96px;height:96px;border-radius:26px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08)}
+.authInner h1{margin:8px 0 0;font-size:34px;font-weight:800;letter-spacing:-.02em}.authTag{margin:0 0 10px;color:var(--muted)}
+.authInner .card{width:100%;display:flex;flex-direction:column;gap:6px}
+#statsBody>h3,#shopBody>h3{margin:4px}
+.rcard,#modal,.sheetC{font-family:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -233,12 +293,15 @@ main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
   <div id="status"></div>
   <div id="controls"></div>
 </div>
-<div class="overlay" id="home"><div class="ovBody" id="homeBody"></div></div>
-<div class="overlay" id="shop"><div class="ovHead"><h2>Shop</h2><button class="icon" data-close="shop" aria-label="Close shop">&#10005;</button></div><div class="ovBody" id="shopBody"></div></div>
-<div class="sheetW" id="authWrap"><div class="sheetC"><h2>Play friends online</h2><div id="authBody"></div><div class="sheetBtns"><button class="b" data-close="authWrap">Close</button></div></div></div>
+<div class="overlay screen" id="home"><div class="ovBody" id="homeBody"></div></div>
+<div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
+<div class="overlay screen" id="profile"><div class="ovBody" id="profileBody"></div></div>
+<nav id="tabbar" aria-label="Main"></nav>
+<div class="overlay screen" id="shop"><div class="ovBody" id="shopBody"></div></div>
+<div class="overlay auth" id="authWrap"><div class="authInner"><div class="authLogo" id="authLogo"></div><h1>Shesh Besh</h1><p class="authTag">Backgammon with your friends</p><div class="card" id="authBody"></div><button class="rLink" id="authOffline">Play offline without an account</button></div></div>
 <div class="sheetW" id="menuWrap"><div class="sheetC"><h2>Menu</h2><div id="menuBody"></div></div></div>
 <div class="sheetW" id="setWrap"><div class="sheetC"><h2>Settings</h2><div id="setBody"></div><div class="sheetBtns"><button class="b" data-close="setWrap">Done</button></div></div></div>
 <div class="sheetW" id="profileWrap"><div class="sheetC"><h2 id="pTitle">Your profile</h2><div id="pBody"></div><div class="sheetBtns" id="pBtns"></div></div></div>
 <div id="modalWrap"><div id="modal"><h2 id="mTitle"></h2><div id="mBody"></div><div class="sheetBtns" id="mBtns"></div></div></div>
 <div class="overlay" id="review"><div class="ovHead"><h2>Game review</h2><button class="icon" data-close="review" aria-label="Close review">&#10005;</button></div><div class="ovBody" id="revBody"></div></div>
-<div class="overlay" id="stats"><div class="ovHead"><h2>Stats &amp; history</h2><button class="icon" data-close="stats" aria-label="Close stats">&#10005;</button></div><div class="ovBody" id="statsBody"></div></div>
+<div class="overlay screen" id="stats"><div class="ovBody" id="statsBody"></div></div>

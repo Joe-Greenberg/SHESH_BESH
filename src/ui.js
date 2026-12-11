@@ -818,12 +818,11 @@ function renderReview() {
 }
 
 // ---------- stats & trends ----------
-function openStats() {
-  overlayOpen('stats', true);
+function renderStats() {
   const games = HIST.filter(h => h.mode === 'ai' && (h.sum || h.an));
   const all = HIST.filter(h => h.mode === 'ai');
   let html = '';
-  if (!all.length) { $('statsBody').innerHTML = `<p class="empty">Play a game against the computer and your stats will show up here.</p>` + histList(); bindHist(); return; }
+  if (!all.length) { $('statsBody').innerHTML = `<div class="screenHead"><h2>Stats</h2></div><p class="empty">Play a game against the computer and your stats will show up here.</p>` + histList(); bindHist(); return; }
   const sums = games.map(h => h.sum || h.an.summary);
   const last = sums.slice(-10);
   const avg = (arr, f) => arr.length ? arr.reduce((a, x) => a + f(x), 0) / arr.length : 0;
@@ -840,7 +839,7 @@ function openStats() {
     html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Checker play error rate ${avg(last, s => s[0].moveErr).toFixed(1)}, cube ${avg(last.filter(s => s[0].cubeN), s => s[0].cubeErr).toFixed(1)} over the last 10.` : ''}</p>`;
   }
   html += histList();
-  $('statsBody').innerHTML = html; bindHist();
+  $('statsBody').innerHTML = '<div class="screenHead"><h2>Stats</h2></div>' + html; bindHist();
   if (sums.length >= 2) drawAcc(sums.map(s => s[0].accuracy));
 }
 function drawAcc(vals) {
@@ -864,7 +863,7 @@ function histList() {
     return `<button class="hrow" data-id="${h.id}"><span><b>${esc(h.names[0])} vs ${esc(h.names[1])}</b><small>${ds}${h.mode === 'ai' ? ' · ' + esc(h.level) : ''}</small></span><span class="hres">${res}<small>accuracy ${acc}</small></span></button>`;
   }).join('')}</div>`;
 }
-function bindHist() { const l = $('statsBody').querySelector('.hlist'); if (l) l.onclick = e => { const t = e.target.closest('[data-id]'); if (t) { overlayOpen('stats', false); openReview(t.dataset.id); } }; }
+function bindHist() { const l = $('statsBody').querySelector('.hlist'); if (l) l.onclick = e => { const t = e.target.closest('[data-id]'); if (t) openReview(t.dataset.id); }; }
 
 // ---------- persistence ----------
 const KEY = 'bg-v2';
@@ -1135,12 +1134,10 @@ function itemThumb(cat, id) {
   const save = PROF.equip.cube; PROF.equip.cube = id; const c = cubeSVG(64); PROF.equip.cube = save;
   return `<svg viewBox="-30 -24 60 48" class="thumb">${c.replace('id="cubeTxt"', '')}</svg>`;
 }
-function openShop(tab) {
-  if (tab) shopTab = tab;
-  overlayOpen('shop', true);
+function renderShop() {
   const cats = [['board', 'Boards'], ['checkers', 'Checkers'], ['dice', 'Dice'], ['cube', 'Cube']];
   const items = SHOP[shopTab];
-  $('shopBody').innerHTML = `<div class="seg" id="shopTabs">${cats.map(([k, l]) => `<button data-v="${k}" class="${k === shopTab ? 'on' : ''}">${l}</button>`).join('')}</div>
+  $('shopBody').innerHTML = `<div class="screenHead"><h2>Shop</h2></div><div class="seg" id="shopTabs">${cats.map(([k, l]) => `<button data-v="${k}" class="${k === shopTab ? 'on' : ''}">${l}</button>`).join('')}</div>
    <div class="shopGrid">${Object.keys(items).map(id => {
     const it = items[id], own = owns(shopTab, id), eq = PROF.equip[shopTab] === id;
     return `<div class="sitem${own ? '' : ' locked'}">${itemThumb(shopTab, id)}<div class="sname2">${esc(it.name)}</div>
@@ -1190,42 +1187,6 @@ function profileLine() {
   return ai.length ? `${w}–${ai.length - w} vs computer${acc !== null ? ` · accuracy ${acc}` : ''}` : 'No games yet';
 }
 function gameInProgress() { if (ONLINE) return ONLINE.game.status === 'active'; return G && G.phase !== 'over' && (G.rec.length > 0 || G.phase === 'moving'); }
-function openHome() {
-  const lv = settings.level;
-  $('homeBody').innerHTML = `
-    <div class="hero"><div class="heroBoard">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div></div>
-    <button class="profCard" id="hProfile">${avatarSVG(PROF.avatar, 56)}<span><b>${esc(PROF.name)}</b><small>${esc(profileLine())}</small></span><span class="edit">Edit</span></button>
-    ${gameInProgress() ? `<button class="b primary big" id="hContinue">Continue game<small>${settings.mode === 'ai' ? 'vs Computer' : 'Pass &amp; play'} · ${score[0]}–${score[1]}</small></button>` : ''}
-    <div class="card">
-      <div class="cardHead">${avatarSVG({ a: 'robot' }, 34)}<b>Play the computer</b></div>
-      <div class="seg" id="hLevel"><button data-v="easy" class="${lv === 'easy' ? 'on' : ''}">Easy</button><button data-v="normal" class="${lv === 'normal' ? 'on' : ''}">Normal</button><button data-v="strong" class="${lv === 'strong' ? 'on' : ''}">Strong</button></div>
-      <label class="toggle"><input type="checkbox" id="hCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach mode (hints and mistake warnings)</label>
-      <button class="b ${gameInProgress() ? '' : 'primary'} big" id="hPlayAI">New game vs computer</button>
-    </div>
-    <div class="card">
-      <div class="cardHead">${avatarSVG(PROF.guest.avatar, 34)}<b>Pass &amp; play</b></div>
-      <p class="mnote">Two players, one phone. You play White.</p>
-      <button class="b big" id="hPlayPP">New game with a friend</button>
-    </div>
-    <div class="tilesRow"><button class="tileBtn" id="hShop"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 8h16l-1.4 11.2a2 2 0 0 1-2 1.8H7.4a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8V6.5a3.5 3.5 0 0 1 7 0V8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Shop</button>
-      <button class="tileBtn" id="hStats"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Stats</button>
-      <button class="tileBtn" id="hSettings"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Settings</button></div>
-    ${onlineCardHTML()}
-    <div class="soon"><span>Coming next</span><b>Tournaments</b><b>Push notifications</b></div>`;
-  overlayOpen('home', true);
-  $('hProfile').onclick = () => openProfile(false);
-  bindOnlineCard();
-  if (ME && MYPROF && !ONLINE) findActiveGame().then(g => { if (g && $('friendsList') && !$('oResume2')) { const b = document.createElement('button'); b.className = 'b primary big'; b.id = 'oResume2'; b.textContent = 'Resume your online match'; b.onclick = () => openOnlineGame(g.id); $('friendsList').before(b); } });
-  if ($('hContinue')) $('hContinue').onclick = () => overlayOpen('home', false);
-  if (ONLINE && $('hContinue')) $('hContinue').innerHTML = `Back to your match<small>vs ${esc(ONLINE.opp.display_name)} · ${score[0]}–${score[1]}</small>`;
-  $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); openHome(); };
-  $('hCoach').onchange = e => { settings.coach = e.target.checked; save(); };
-  $('hPlayAI').onclick = async () => { if (!ONLINE && gameInProgress() && !await confirmLeave()) return; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; newGame(); overlayOpen('home', false); };
-  $('hPlayPP').onclick = async () => { if (gameInProgress() && !await confirmLeave()) return; openProfile(true); };
-  $('hShop').onclick = () => openShop();
-  $('hStats').onclick = () => openStats();
-  $('hSettings').onclick = () => openSettings();
-}
 async function confirmLeave() {
   return (await modal('Start a new game?', '<p>The game in progress will be abandoned and won\'t count.</p>', [{ label: 'Keep playing', v: false }, { label: 'New game', v: true, cls: 'primary' }]));
 }
@@ -1253,42 +1214,11 @@ function openProfile(forGuest) {
   $('pSave').onclick = () => {
     P.name = ($('pName').value || '').trim().slice(0, 20) || (forGuest ? 'Guest' : 'Player');
     P.avatar = av; saveProfile(); overlayOpen('profileWrap', false);
-    if (forGuest) { if (settings.mode !== 'pp') score = [0, 0]; settings.mode = 'pp'; newGame(); overlayOpen('home', false); }
-    else openHome();
+    if (forGuest) { if (settings.mode !== 'pp') score = [0, 0]; settings.mode = 'pp'; newGame(); go('game'); }
+    else showScreen(CUR);
     render();
   };
 }
-function openMenu() {
-  $('menuBody').innerHTML = `<button class="mItem" data-m="resume">Resume game</button>${ONLINE && ONLINE.game.status === 'active' ? '<button class="mItem" data-m="resign">Resign</button>' : ''}<button class="mItem" data-m="home">Home</button><button class="mItem" data-m="new">New game</button><button class="mItem" data-m="shop">Shop</button><button class="mItem" data-m="settings">Settings</button>`;
-  overlayOpen('menuWrap', true);
-  $('menuBody').onclick = async e => {
-    const m = e.target.dataset.m; if (!m) return;
-    overlayOpen('menuWrap', false);
-    if (m === 'home') openHome();
-    if (m === 'resign') resignOnline();
-    if (m === 'new') { if (!gameInProgress() || await confirmLeave()) newGame(); }
-    if (m === 'shop') openShop();
-    if (m === 'settings') openSettings();
-  };
-}
-function openSettings() {
-  const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-  $('setBody').innerHTML = `
-    <div class="row"><label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}</div>
-    <div class="row"><label class="t">Coach (vs computer only)</label>${seg('sCoach', [['false', 'Off'], ['true', 'On']], !!settings.coach)}</div>
-    <div class="row"><label class="t">Sound and vibration</label>${seg('sSound', [['false', 'Off'], ['true', 'On']], !!PROF.sound)}</div>
-    <div class="row"><button class="b" id="sLook">Board, checkers &amp; dice</button></div>
-    <div class="row"><button class="b" id="sReset">Reset score (${score[0]}–${score[1]})</button></div>
-    <div class="note">${esc(Eng.ready ? 'Analysis engine: ready (GNU Backgammon neural nets, GPL).' : Eng.failed ? 'Analysis engine: could not load here. Easy computer and play still work; reviews and the coach need the engine.' : 'Analysis engine: loading…')}</div>
-    <div class="note">Dice come from your browser's cryptographic random generator (crypto.getRandomValues) with rejection sampling: every face is equally likely and nothing adjusts the rolls. Scoring: single 1, gammon 2, backgammon 3, times the cube.</div>`;
-  overlayOpen('setWrap', true);
-  $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); openSettings(); } };
-  $('sCoach').onclick = e => { const v = e.target.dataset.v; if (v) { settings.coach = v === 'true'; save(); render(); openSettings(); } };
-  $('sSound').onclick = e => { const v = e.target.dataset.v; if (v) { PROF.sound = v === 'true'; saveProfile(); if (PROF.sound) SFX.cube(); openSettings(); } };
-  $('sLook').onclick = () => { overlayOpen('setWrap', false); openShop('board'); };
-  $('sReset').onclick = () => { score = [0, 0]; save(); render(); openSettings(); };
-}
-
 // ---------- result card ----------
 function renderOnlineResult(el) {
   const L = ONLINE.L, nm = names(), w = L.matchWinner, h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
@@ -1308,7 +1238,7 @@ function renderOnlineResult(el) {
     const k = a.dataset.r;
     if (k === 'review') openReview(G.gid);
     if (k === 'again') onlineRematch();
-    if (k === 'home') { leaveOnline(); openHome(); }
+    if (k === 'home') { leaveOnline(); go('lobby'); }
     if (k === 'board') { G.resultHidden = true; renderResult(); renderControls(); }
   };
 }
@@ -1335,6 +1265,207 @@ function renderResult() {
     if (v === 'again') newGame();
     if (v === 'home') openHome();
     if (v === 'board') { G.resultHidden = true; renderResult(); renderControls(); }
+  };
+}
+
+// ---------- screens & navigation (hash routes: #home #lobby #profile #stats #shop #game) ----------
+const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game'];
+let CUR = 'home';
+function go(name) {
+  if (location.hash === '#' + name) showScreen(name);
+  else location.hash = name;
+}
+function showScreen(name) {
+  if (!ROUTES.includes(name)) name = 'home';
+  CUR = name;
+  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop']) overlayOpen(s, s === name);
+  if (name === 'home') renderHome();
+  else if (name === 'lobby') renderLobby();
+  else if (name === 'profile') renderProfileScreen();
+  else if (name === 'stats') renderStats();
+  else if (name === 'shop') renderShop();
+  else render();
+  renderTabbar(name);
+  if (name !== 'game') { const sc = $(name === 'home' ? 'homeBody' : name + 'Body'); if (sc) sc.scrollTop = 0; }
+}
+window.addEventListener('hashchange', () => showScreen(location.hash.slice(1) || 'home'));
+function openHome() { go('home'); }
+function openStats() { go('stats'); }
+function openShop(tab) { if (tab) shopTab = tab; go('shop'); }
+function openSettings() { go('profile'); }
+
+const ICONS = {
+  home: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z"/>',
+  lobby: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="8" r="2.4"/><path d="M15.5 13.6c2.6-.3 4.6 1.2 5.1 4"/>',
+  stats: '<path d="M5 20V11M11 20V5M17 20v-7"/>',
+  shop: '<path d="M4.5 8.5h15l-1.3 10.6a2 2 0 0 1-2 1.9H7.8a2 2 0 0 1-2-1.9Z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  chev: '<path d="m9.5 6 6 6-6 6"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5Z"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9.5 10.5h.01M14.5 10.5h.01M9.5 14.5h5M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>',
+  pass: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M10 17.5h4"/>',
+};
+const icon = (k, s) => `<svg viewBox="0 0 24 24" width="${s || 24}" height="${s || 24}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+
+function renderTabbar(name) {
+  const tb = $('tabbar');
+  const show = ['home', 'lobby', 'stats', 'shop'].includes(name);
+  tb.classList.toggle('open', show);
+  if (!show) return;
+  const badge = (NET.pending || []).length + (NET.incomingCount || 0);
+  tb.innerHTML = [['home', 'Home'], ['lobby', 'Online'], ['stats', 'Stats'], ['shop', 'Shop']].map(([k, l]) =>
+    `<button class="tab${k === name ? ' on' : ''}" data-go="${k}">${icon(k, 24)}<span>${l}</span>${k === 'lobby' && badge ? `<i class="badge">${badge}</i>` : ''}</button>`).join('');
+  tb.onclick = e => { const t = e.target.closest('[data-go]'); if (t) go(t.dataset.go); };
+}
+function meSub() {
+  if (MYPROF) return `@${MYPROF.username} · Rating ${Math.round(MYPROF.rating)}`;
+  return profileLine();
+}
+
+// ----- main menu -----
+function renderHome() {
+  const lv = settings.level, inProg = gameInProgress();
+  const onlineCount = NET.friends ? NET.friends.filter(f => NET.online.has(f.id)).length : 0;
+  $('homeBody').innerHTML = `
+    <div class="homeTop">
+      <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
+      <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
+    </div>
+    <div class="brand"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
+    ${inProg ? `<button class="contCard" id="hContinue"><span class="pulseDot"></span><span><b>${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}</b><small>${ONLINE ? 'Online' : settings.mode === 'ai' ? 'vs Computer' : 'Pass & play'} · ${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>` : ''}
+    <button class="modeCard gold" id="hOnline"><span class="mIcon">${icon('globe', 26)}</span><span class="mText"><b>Play online</b><small>${!onlineAvailable() ? 'Available in the installed app' : !ME ? 'Live matches with friends · invite only' : onlineCount ? `${onlineCount} friend${onlineCount > 1 ? 's' : ''} online now` : 'Live matches with friends'}</small></span>${icon('chev', 20)}</button>
+    <div class="modeCard col">
+      <div class="mRow"><span class="mIcon">${icon('cpu', 26)}</span><span class="mText"><b>Play the computer</b><small>GNU Backgammon engine</small></span></div>
+      <div class="seg" id="hLevel"><button data-v="easy" class="${lv === 'easy' ? 'on' : ''}">Easy</button><button data-v="normal" class="${lv === 'normal' ? 'on' : ''}">Normal</button><button data-v="strong" class="${lv === 'strong' ? 'on' : ''}">Strong</button></div>
+      <label class="toggle"><input type="checkbox" id="hCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach: hints and mistake warnings</label>
+      <button class="b primary big" id="hPlayAI">Start game</button>
+    </div>
+    <button class="modeCard" id="hPlayPP"><span class="mIcon">${icon('pass', 26)}</span><span class="mText"><b>Pass &amp; play</b><small>Two players, one phone</small></span>${icon('chev', 20)}</button>`;
+  $('hMe').onclick = () => go('profile');
+  $('hGear').onclick = () => go('profile');
+  if ($('hContinue')) $('hContinue').onclick = () => go('game');
+  $('hOnline').onclick = () => { if (onlineAvailable() && !ME) openSignIn(); else go('lobby'); };
+  $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); renderHome(); };
+  $('hCoach').onchange = e => { settings.coach = e.target.checked; save(); };
+  $('hPlayAI').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; newGame(); go('game'); };
+  $('hPlayPP').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; openProfile(true); };
+}
+
+// ----- lobby -----
+let lobbyTimer = null;
+function renderLobby() {
+  const body = $('lobbyBody');
+  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<span class="myrate">${Math.round(MYPROF.rating)}</span>` : ''}</div>`;
+  if (!onlineAvailable()) { body.innerHTML = head + `<div class="card"><p>Online play works in the installed app at your game's web address.</p></div>`; return; }
+  if (!ME) { body.innerHTML = head + `<div class="card center"><p>Invite only. Sign in with your email to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`; $('oSignIn').onclick = openSignIn; return; }
+  if (!MYPROF) { body.innerHTML = head + `<div class="card center"><p>You're signed in. Enter your invite code to finish joining.</p><button class="b primary big" id="oJoin">Finish joining</button></div>`; $('oJoin').onclick = openJoin; return; }
+  body.innerHTML = head + `
+    <div id="lActive"></div>
+    <div class="sect"><h3>Friends</h3><div class="card flush"><div id="friendsList">${friendsHTML()}</div></div></div>
+    <div class="row3"><button class="b" id="oAdd">Add friend</button><button class="b" id="oInvite">Invite link</button><button class="b" id="oRank">Rankings</button></div>`;
+  bindOnlineCard();
+  clearTimeout(lobbyTimer);
+  lobbyTimer = setTimeout(loadActiveMatches, 0);
+}
+async function loadActiveMatches() {
+  if (!SB || !ME || !MYPROF || CUR !== 'lobby') return;
+  const { data } = await SB.from('games').select('id,white,black,match_to,state,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(5);
+  const el = $('lActive'); if (!el || !data || !data.length) return;
+  const rows = [];
+  for (const g of data) {
+    const me = g.white === ME.id ? 0 : 1, opp = await getProfile(me === 0 ? g.black : g.white);
+    const st = g.state, sc = me === 0 ? st.score : [st.score[1], st.score[0]];
+    const myTurn = (st.phase === 'offer' ? 1 - st.offerFrom : st.turn) === me;
+    rows.push(`<button class="frow" data-game="${g.id}"><span class="fav">${avatarSVG(opp && opp.avatar, 40)}</span><span class="fname"><b>vs ${esc(opp ? opp.display_name : 'Friend')}</b><small>${g.match_to ? `Match to ${g.match_to}` : 'One game'} · ${sc[0]}–${sc[1]}</small></span><span class="fgo ${myTurn ? '' : 'dim'}">${myTurn ? 'Your turn' : 'Their turn'}</span></button>`);
+  }
+  el.innerHTML = `<div class="sect"><h3>Your matches</h3><div class="card flush">${rows.join('')}</div></div>`;
+  el.onclick = e => { const t = e.target.closest('[data-game]'); if (t) openOnlineGame(t.dataset.game); };
+}
+
+// ----- profile & settings (under your avatar) -----
+function renderProfileScreen() {
+  let av = Object.assign({}, PROF.avatar), gridOpen = false;
+  const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const grid = () => Object.keys(AVATARS).filter(k => k !== 'robot').map(k => `<button class="avPick${!av.photo && av.a === k ? ' on' : ''}" data-a="${k}" aria-label="${k}">${avatarSVG({ a: k }, 48)}</button>`).join('');
+  const body = $('profileBody');
+  body.innerHTML = `
+    <div class="screenHead"><button class="iconBtn" id="prBack" aria-label="Back">${icon('back', 22)}</button><h2>Profile &amp; settings</h2></div>
+    <div class="profHero">
+      <button class="bigAv" id="prAv" aria-label="Change avatar">${avatarSVG(av, 96)}<span class="avEdit">Change</span></button>
+      ${MYPROF ? `<div class="statline"><span><b>${Math.round(MYPROF.rating)}</b>rating</span><span><b>${MYPROF.wins}</b>wins</span><span><b>${MYPROF.losses}</b>losses</span></div>` : ''}
+    </div>
+    <div class="card" id="prGridCard" hidden><div class="avGrid" id="pGrid">${grid()}</div><label class="b upload">Upload a photo<input type="file" accept="image/*" id="pFile" hidden></label></div>
+    <div class="card">
+      <label class="t" for="prName">Display name</label><input id="prName" class="tin" maxlength="24" value="${esc(PROF.name)}" autocomplete="nickname">
+      ${MYPROF ? `<label class="t" for="prUser">Username</label><div class="atwrap"><span>@</span><input id="prUser" class="tin" maxlength="20" autocapitalize="off" value="${esc(MYPROF.username)}"></div>` : ''}
+      <button class="b primary big" id="prSave">Save profile</button><p class="mnote" id="prErr"></p>
+    </div>
+    <div class="sect"><h3>Game</h3><div class="card">
+      <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
+      <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
+      <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
+      <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
+      <button class="listBtn" id="sReset"><span>Reset score vs computer (${score[0]}–${score[1]})</span></button>
+    </div></div>
+    <div class="sect"><h3>Account</h3><div class="card">
+      ${ME ? `<p class="mnote">Signed in as ${esc(ME.email || '')}</p><button class="listBtn danger" id="sOut"><span>Sign out</span></button>` : onlineAvailable() ? `<button class="listBtn" id="sIn"><span>Sign in to play online</span>${icon('chev', 18)}</button>` : `<p class="mnote">Online accounts work in the installed app.</p>`}
+    </div></div>
+    <div class="sect"><h3>About</h3><div class="card"><p class="mnote">${esc(Eng.ready ? 'Analysis engine ready: GNU Backgammon neural nets (GPL).' : Eng.failed ? 'Analysis engine couldn\'t load here. Play still works; reviews and the coach need it.' : 'Analysis engine loading…')}</p><p class="mnote">Offline dice use your browser's cryptographic random generator. Online dice are rolled by the server and can be verified after every match. Scoring: single 1, gammon 2, backgammon 3, times the cube.</p></div></div>`;
+  const refreshAv = () => { $('prAv').innerHTML = avatarSVG(av, 96) + '<span class="avEdit">Change</span>'; $('pGrid').innerHTML = grid(); };
+  $('prBack').onclick = () => history.length > 1 ? history.back() : go('home');
+  $('prAv').onclick = () => { gridOpen = !gridOpen; $('prGridCard').hidden = !gridOpen; };
+  $('pGrid').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { av = { a: b.dataset.a }; refreshAv(); } };
+  $('pFile').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), s = Math.min(img.width, img.height); x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128); av = { photo: c.toDataURL('image/jpeg', 0.8) }; URL.revokeObjectURL(url); refreshAv(); };
+    img.onerror = () => toast('Couldn\'t read that image');
+    img.src = url;
+  };
+  $('prSave').onclick = async () => {
+    const name = ($('prName').value || '').trim().slice(0, 24) || 'Player';
+    $('prErr').textContent = '';
+    if (MYPROF) {
+      const uname = ($('prUser').value || '').trim().toLowerCase();
+      if (uname !== MYPROF.username) {
+        const { error } = await SB.rpc('update_username', { p_username: uname });
+        if (error) { $('prErr').textContent = error.message.replace(/^.*?:\s/, ''); return; }
+        MYPROF.username = uname;
+      }
+      const { error } = await SB.from('profiles').update({ display_name: name, avatar: av }).eq('id', ME.id);
+      if (error) { $('prErr').textContent = 'Couldn\'t save to your account. Try again.'; return; }
+      MYPROF.display_name = name; MYPROF.avatar = av;
+    }
+    PROF.name = name; PROF.avatar = av; saveProfile();
+    toast('Profile saved'); render();
+  };
+  $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); for (const b of $('sLevel').children) b.classList.toggle('on', b.dataset.v === v); } };
+  $('sCoach').onchange = e => { settings.coach = e.target.checked; save(); render(); };
+  $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
+  $('sLook').onclick = () => openShop('board');
+  $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
+  if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
+  if ($('sIn')) $('sIn').onclick = openSignIn;
+}
+
+// ----- in-game menu -----
+function openMenu() {
+  const items = [['resume', 'Resume game']];
+  if (ONLINE && ONLINE.game.status === 'active') items.push(['resign', 'Resign']);
+  items.push(['home', 'Main menu']);
+  if (ONLINE) items.push(['lobby', 'Lobby']); else items.push(['new', 'New game']);
+  items.push(['settings', 'Settings']);
+  $('menuBody').innerHTML = items.map(([k, l]) => `<button class="mItem" data-m="${k}">${l}</button>`).join('');
+  overlayOpen('menuWrap', true);
+  $('menuBody').onclick = async e => {
+    const m = e.target.dataset.m; if (!m) return;
+    overlayOpen('menuWrap', false);
+    if (m === 'home') go('home');
+    if (m === 'lobby') go('lobby');
+    if (m === 'resign') resignOnline();
+    if (m === 'new') { if (!gameInProgress() || await confirmLeave()) newGame(); }
+    if (m === 'settings') go('profile');
   };
 }
 
@@ -1371,7 +1502,7 @@ function renderResult() {
     if (isAI(G.turn) && (G.phase === 'preroll' || G.phase === 'moving')) aiTurn();
     if (G.phase === 'offer' && isAI(1 - G.offerFrom)) aiRespond();
   } else newGame();
-  openHome();
+  showScreen(location.hash.slice(1) || 'home');
   initEngine();
   initOnline().catch(e => console.warn('online unavailable', e));
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => { });

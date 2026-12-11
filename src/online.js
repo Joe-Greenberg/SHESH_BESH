@@ -14,14 +14,20 @@ async function initOnline() {
   const inv = new URLSearchParams(location.search).get('invite');
   if (inv) { try { localStorage.setItem('bg-invite', inv); } catch (e) { } history.replaceState(null, '', location.pathname); }
   const { data } = await SB.auth.getSession();
-  SB.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); openHome(); } });
+  SB.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
+  let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
   if (data.session) await afterSignIn(data.session.user);
-  else if (inv) openSignIn();
-  if ($('home').classList.contains('open')) openHome();
+  else if (inv || !offline) openSignIn();
+  showScreen(CUR);
 }
 
 // ----- sign in with a 6-digit email code -----
+function authChrome() {
+  $('authLogo').innerHTML = `<img src="icons/icon-192.png" width="96" height="96" alt="" onerror="this.remove()">`;
+  $('authOffline').onclick = () => { try { localStorage.setItem('bg-offline', '1'); } catch (e) { } overlayOpen('authWrap', false); showScreen(CUR); };
+}
 function openSignIn() {
+  authChrome();
   let email = '';
   const step1 = () => {
     $('authBody').innerHTML = `<p>Enter your email. We'll send you a 6-digit code. No password needed, and you'll stay signed in on this device.</p>
@@ -49,6 +55,7 @@ function openSignIn() {
       const { data, error } = await SB.auth.verifyOtp({ email, token, type: 'email' });
       if (error) { $('aErr').textContent = 'That code didn\'t work. Check it or request a new one.'; $('aVerify').disabled = false; return; }
       overlayOpen('authWrap', false);
+      try { localStorage.removeItem('bg-offline'); } catch (e) { }
       await afterSignIn(data.user);
     };
   };
@@ -64,11 +71,12 @@ async function afterSignIn(user) {
   PROF.name = prof.display_name; PROF.avatar = prof.avatar || PROF.avatar; saveProfile();
   await startNet();
   render();
-  if ($('home').classList.contains('open')) openHome();
+  showScreen(CUR);
 }
 
 // first-time setup: invite code + username
 function openJoin() {
+  authChrome();
   let code = ''; try { code = localStorage.getItem('bg-invite') || ''; } catch (e) { }
   const suggested = (PROF.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
   $('authBody').innerHTML = `<p>Welcome! This app is invite-only. Enter the invite code a friend sent you, then pick a username.</p>
@@ -124,7 +132,7 @@ async function getProfile(id) {
   if (data) NET.profiles[id] = data;
   return data;
 }
-function refreshFriendsUI() { if ($('home').classList.contains('open') && $('friendsList')) $('friendsList').innerHTML = friendsHTML(); }
+function refreshFriendsUI() { if ($('friendsList')) $('friendsList').innerHTML = friendsHTML(); renderTabbar(CUR); if (CUR === 'home') renderHome(); }
 
 // ----- home card -----
 function onlineCardHTML() {
@@ -151,7 +159,7 @@ function bindOnlineCard() {
   const b = id => $(id);
   if (b('oSignIn')) b('oSignIn').onclick = openSignIn;
   if (b('oJoin')) b('oJoin').onclick = openJoin;
-  if (b('oResume')) b('oResume').onclick = () => overlayOpen('home', false);
+  if (b('oResume')) b('oResume').onclick = () => go('game');
   if (b('oOut')) b('oOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) await SB.auth.signOut(); };
   if (b('oAdd')) b('oAdd').onclick = addFriend;
   if (b('oInvite')) b('oInvite').onclick = shareInvite;
@@ -280,7 +288,7 @@ async function openOnlineGame(gameId, game) {
   ONLINE = { game, me, opp, version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
   G = { s: newState(), phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
   applyServer(game, false);
-  overlayOpen('home', false); overlayOpen('review', false); overlayOpen('stats', false);
+  overlayOpen('review', false); go('game');
   if (NET.gameSub) SB.removeChannel(NET.gameSub);
   NET.gameSub = SB.channel('g-' + game.id)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` }, e => { if (ONLINE && e.new.id === ONLINE.game.id && e.new.version > ONLINE.version) applyServer(e.new, true); })
