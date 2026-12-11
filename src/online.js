@@ -354,11 +354,18 @@ async function resyncOnline() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncOnline(); });
 
 // ----- reviews, verification and finishing online matches -----
-async function syncOnlineHistory() {
-  const { data: evs } = await SB.from('game_events').select('seq,type,player,payload').eq('game_id', ONLINE.game.id).gt('seq', ONLINE.evSeq).order('seq');
-  if (!evs || !evs.length) return;
-  ONLINE.evSeq = evs[evs.length - 1].seq;
-  ONLINE.events = (ONLINE.events || []).concat(evs);
+// runs one at a time: overlapping calls used to append the same events twice, which broke the dice check and reviews
+let histChain = Promise.resolve();
+function syncOnlineHistory() { const run = histChain.then(syncOnlineHistoryNow, syncOnlineHistoryNow); histChain = run.catch(() => { }); return run; }
+async function syncOnlineHistoryNow() {
+  if (!ONLINE || ONLINE.spectator) return;
+  const O = ONLINE;
+  const { data: evs } = await SB.from('game_events').select('seq,type,player,payload').eq('game_id', O.game.id).gt('seq', O.evSeq).order('seq');
+  if (ONLINE !== O || !evs || !evs.length) return;
+  const fresh = evs.filter(e => e.seq > O.evSeq);
+  if (!fresh.length) return;
+  O.evSeq = fresh[fresh.length - 1].seq;
+  O.events = (O.events || []).concat(fresh);
   const me = ONLINE.me, mp = p => (me === 1 && (p === 0 || p === 1)) ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
   let cur = null;
   for (const e of ONLINE.events) {
@@ -407,7 +414,15 @@ async function finishOnlineMatch() {
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();
+  // the server writes the last events just after the final board update: wait for the closing gameover
+  for (let i = 0; i < 6 && ONLINE && !(ONLINE.events || []).some(e => e.type === 'gameover' && e.payload && e.payload.gameNo === ONLINE.L.gameNo); i++) { await sleep(500); await syncOnlineHistory(); }
+  if (!ONLINE) return;
   ONLINE.verify = await verifyDice(ONLINE.game, ONLINE.events || []);
+  if (ONLINE.verify && !ONLINE.verify.ok) {
+    // recheck once against a fresh copy of the full event log
+    const { data: all } = await SB.from('game_events').select('seq,type,player,payload').eq('game_id', ONLINE.game.id).order('seq');
+    if (ONLINE && all) ONLINE.verify = await verifyDice(ONLINE.game, all);
+  }
   const { data: me } = await SB.from('profiles').select('*').eq('id', ME.id).single();
   if (me) { ONLINE.ratingChange = Number(me.rating) - Number(MYPROF.rating); MYPROF = me; }
   if (ONLINE.L.matchWinner === 0) SFX.win();
