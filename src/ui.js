@@ -1331,6 +1331,7 @@ const ICONS = {
   chev: '<path d="m9.5 6 6 6-6 6"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5Z"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9.5 10.5h.01M14.5 10.5h.01M9.5 14.5h5M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M16 6h2.5a.5.5 0 0 1 .5.5V8a3 3 0 0 1-3 3M8 6H5.5a.5.5 0 0 0-.5.5V8a3 3 0 0 0 3 3M12 13v3.5M8.5 20h7M9.5 20l.5-3.5h4l.5 3.5"/>',
   pass: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M10 17.5h4"/>',
 };
 const icon = (k, s) => `<svg viewBox="0 0 24 24" width="${s || 24}" height="${s || 24}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -1346,7 +1347,7 @@ function renderTabbar(name) {
   tb.onclick = e => { const t = e.target.closest('[data-go]'); if (t) go(t.dataset.go); };
 }
 function meSub() {
-  if (MYPROF) return `@${MYPROF.username} · Rating ${Math.round(MYPROF.rating)}`;
+  if (MYPROF) return `@${MYPROF.username}`;
   return profileLine();
 }
 
@@ -1357,6 +1358,7 @@ function renderHome() {
   $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
+      ${MYPROF ? `<button class="rankChip" id="hRank" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}
       <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
     </div>
     <div class="brand"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
@@ -1371,6 +1373,7 @@ function renderHome() {
     <button class="modeCard" id="hPlayPP"><span class="mIcon">${icon('pass', 26)}</span><span class="mText"><b>Pass &amp; play</b><small>Two players, one phone</small></span>${icon('chev', 20)}</button>`;
   $('hMe').onclick = () => go('profile');
   $('hGear').onclick = () => go('profile');
+  if ($('hRank')) $('hRank').onclick = () => openRankings();
   if ($('hContinue')) $('hContinue').onclick = () => go('game');
   $('hOnline').onclick = () => { if (onlineAvailable() && !ME) openSignIn(); else go('lobby'); };
   $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); renderHome(); };
@@ -1408,7 +1411,7 @@ function renderProfileScreen() {
       <label class="toggle"><input type="checkbox" id="sPrivate" ${MYPROF.private ? 'checked' : ''}><span></span>Private profile</label>
       <p class="mnote">Hidden from the player list and search. Only friends can challenge or watch you. People can still add you with your exact username or your link.</p>
       <label class="toggle"><input type="checkbox" id="sAlerts" ${MYPROF.match_alerts ? 'checked' : ''}><span></span>Game alerts</label>
-      <p class="mnote">Pop up when someone posts an open game while you're in the app. Off by default.</p>
+      <p class="mnote">Pop up when someone posts an open game while you're in the app.</p>
     </div></div>` : ''}
     <div class="sect"><h3>Account</h3><div class="card">
       ${ME ? `<p class="mnote">Signed in as ${esc(ME.email || '')}</p><button class="listBtn danger" id="sOut"><span>Sign out</span></button>` : onlineAvailable() ? `<button class="listBtn" id="sIn"><span>Sign in to play online</span>${icon('chev', 18)}</button>` : `<p class="mnote">Online accounts work in the installed app.</p>`}

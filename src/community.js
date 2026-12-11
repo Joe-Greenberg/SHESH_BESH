@@ -158,7 +158,7 @@ async function loadGames() {
 // ----- lobby screen -----
 function renderLobby() {
   const body = $('lobbyBody');
-  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<button class="myrate" id="lMe">${Math.round(MYPROF.rating)}</button>` : ''}</div>`;
+  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<button class="rankChip" id="lMe" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}</div>`;
   if (!onlineAvailable()) { body.innerHTML = head + `<div class="card"><p>Online play works in the installed app at your game's web address.</p></div>`; return; }
   if (!ME) { body.innerHTML = head + `<div class="card center"><p>Invite only. Sign in to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`; $('oSignIn').onclick = () => openSignIn(); return; }
   if (!MYPROF) { body.innerHTML = head + `<div class="card center"><p>You're signed in. Enter your invite code to finish joining.</p><button class="b primary big" id="oJoin">Finish joining</button></div>`; $('oJoin').onclick = openJoin; return; }
@@ -273,9 +273,10 @@ async function shareMyLink() {
 }
 async function openRankings() {
   const { data } = await SB.rpc('player_directory', { p_q: '', p_scope: 'all', p_limit: 200 });
-  const all = [...(data || []), { ...MYPROF, id: ME.id }].sort((a, b) => b.rating - a.rating).slice(0, 50);
+  const full = [...(data || []), { ...MYPROF, id: ME.id }].sort((a, b) => b.rating - a.rating), all = full.slice(0, 50);
   const rows = all.map((p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 32)}<span class="fname"><b>${esc(p.display_name)}</b><small>${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small></span><b>${Math.round(p.rating)}</b></div>`).join('');
-  await modal('Rankings', `<div class="rklist">${rows}</div><p class="mnote">Everyone starts at 1500. Rated games between members count; games against the computer don't. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
+  const pos = full.findIndex(p => p.id === ME.id) + 1;
+  await modal('Rankings', `${pos ? `<p class="mnote">You're <b>#${pos}</b> of ${full.length}.</p>` : ''}<div class="rklist">${rows}</div><p class="mnote">Everyone starts at 1500. Rated games between members count; games against the computer don't. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
 }
 
 // ----- player card -----
