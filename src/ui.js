@@ -1,0 +1,1378 @@
+// ===== UI =====
+const $ = id => document.getElementById(id);
+const C = 40, M = 12, TG = 8, HALF = 200, MID = 44;
+const W = M * 2 + 14 * C + TG, H = M * 2 + HALF * 2 + MID;
+const SLAB = 10.5;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+
+let settings = { mode: 'ai', level: 'normal', coach: false };
+let score = [0, 0];
+let G = null, vis = null, token = 0, aiTok = null;
+const curPos = {};
+
+function names() { return ONLINE ? ['You', ONLINE.opp.display_name] : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
+function isAI(p) { return (settings.mode === 'ai' || !!ONLINE) && p === 1; }
+function canDouble(p) { if (ONLINE && ONLINE.L && (ONLINE.L.crawford || ONLINE.L.matchTo === 1)) return false; return (G.cubeOwner === -1 || G.cubeOwner === p) && G.cube < 64; }
+function need() { return G.required - G.played.length; }
+
+// ---------- geometry ----------
+function colX(col) { return M + col * C + C / 2 + (col === 13 ? TG : 0); }
+function ptCol(k) { return k < 6 ? 12 - k : k < 12 ? 11 - k : k < 18 ? k - 12 : k - 11; }
+function posFor(key, j, n) {
+  if (typeof key === 'number') {
+    const x = colX(ptCol(key)), sp = n <= 5 ? C : (HALF - C) / (n - 1);
+    return key >= 12 ? { x, y: M + C / 2 + j * sp } : { x, y: H - M - C / 2 - j * sp };
+  }
+  const bsp = n <= 4 ? C : (HALF - C - 6) / (n - 1);
+  if (key === 'B0') return { x: colX(6), y: H / 2 + MID / 2 + C / 2 + 4 + j * bsp };
+  if (key === 'B1') return { x: colX(6), y: H / 2 - MID / 2 - C / 2 - 4 - j * bsp };
+  if (key === 'O0') return { x: colX(13), y: H - M - 46 - j * SLAB, slab: true };
+  return { x: colX(13), y: M + 46 + j * SLAB, slab: true };
+}
+function cubePos() {
+  if (G.cubeOwner === 0) return { x: colX(13), y: H - M - 21 };
+  if (G.cubeOwner === 1) return { x: colX(13), y: M + 21 };
+  return { x: colX(6), y: H / 2 };
+}
+
+// ---------- visual checker identities ----------
+function buildVis(s) {
+  const loc = {}; for (let i = 0; i < 24; i++) loc[i] = [];
+  loc.B0 = []; loc.B1 = []; loc.O0 = []; loc.O1 = [];
+  let a = 0, b = 15;
+  for (let i = 0; i < 24; i++) { const v = s.pts[i]; for (let k = 0; k < Math.abs(v); k++) loc[i].push(v > 0 ? a++ : b++); }
+  for (let k = 0; k < s.bar[0]; k++) loc.B0.push(a++);
+  for (let k = 0; k < s.bar[1]; k++) loc.B1.push(b++);
+  for (let k = 0; k < s.off[0]; k++) loc.O0.push(a++);
+  for (let k = 0; k < s.off[1]; k++) loc.O1.push(b++);
+  return loc;
+}
+function cloneVis(v) { const o = {}; for (const k in v) o[k] = v[k].slice(); return o; }
+function visMove(p, m) {
+  if (m.hit) { SFX.hit(); buzz(25); } else SFX.move();
+  const id = vis[m.from === BAR ? 'B' + p : m.from].pop();
+  if (m.to === OFF) vis['O' + p].push(id);
+  else { if (m.hit) vis['B' + (1 - p)].push(vis[m.to].pop()); vis[m.to].push(id); }
+}
+
+// ---------- board build ----------
+function boardBase() { return boardBaseThemed(); }
+function buildBoard() {
+  const svg = $('board');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let h = boardBase();
+  h += `<g id="hlLayer"></g><g id="ckLayer">`;
+  for (let id = 0; id < 30; id++) {
+    const b = id >= 15;
+    h += `<g class="ck" id="ck${id}"><g class="ci">${checkerShape(PROF.equip.checkers, b ? 1 : 0, 'cg')}</g></g>`;
+  }
+  h += `</g><g id="ovLayer"></g>`;
+  h += `<g id="cube" style="transition:transform .35s cubic-bezier(.3,.7,.3,1)">${cubeSVG(64)}</g>`;
+  h += `<g id="hitLayer" fill="transparent">`;
+  for (let k = 0; k < 24; k++) {
+    const x = colX(ptCol(k)) - C / 2, top = k >= 12;
+    h += `<rect data-loc="${k}" x="${x}" y="${top ? M : H / 2}" width="${C}" height="${H / 2 - M}"/>`;
+  }
+  h += `<rect data-loc="BAR" x="${M + 6 * C}" y="${M}" width="${C}" height="${H - 2 * M}"/>`;
+  h += `<rect data-loc="OFF" x="${M + 13 * C + TG - 4}" y="${M}" width="${C + 8}" height="${H - 2 * M}"/>`;
+  h += `</g>`;
+  svg.innerHTML = h;
+}
+
+// ---------- layout / animation ----------
+let reorderTimer = null;
+function tf(p) { return `translate(${p.x}px,${p.y}px) scale(1,${p.slab ? 0.3 : 1})`; }
+function layoutAll(animate) {
+  const layer = $('ckLayer');
+  const order = [];
+  for (const key in vis) {
+    const arr = vis[key], n = arr.length, k = isNaN(+key) ? key : +key;
+    arr.forEach((id, j) => { const p = posFor(k, j, n); order.push({ id, j, p }); });
+  }
+  for (const { id, p } of order) {
+    const el = $('ck' + id), old = curPos[id];
+    const changed = !old || Math.abs(old.x - p.x) > 0.1 || Math.abs(old.y - p.y) > 0.1 || !!old.slab !== !!p.slab;
+    if (!changed) continue;
+    el.style.transform = tf(p);
+    if (animate && old) {
+      const dist = Math.hypot(old.x - p.x, old.y - p.y);
+      layer.appendChild(el);
+      el.animate([{ transform: tf(old) }, { transform: tf(p) }], { duration: Math.min(420, 200 + dist * 0.45), easing: 'cubic-bezier(.3,.75,.3,1)' });
+    }
+    curPos[id] = p;
+  }
+  clearTimeout(reorderTimer);
+  reorderTimer = setTimeout(() => { order.sort((a, b) => a.j - b.j).forEach(o => layer.appendChild($('ck' + o.id))); }, animate ? 480 : 0);
+  $('cube').style.transform = `translate(${cubePos().x}px,${cubePos().y}px)`;
+}
+
+// ---------- rendering ----------
+function dieSVG(v, dark) { return dieStyled(v, dark); }
+function renderDice() {
+  const d = G.dice, box = $('dice'), dots = $('dots');
+  if (!d) { box.innerHTML = `<span style="color:var(--muted);font-size:13px">dice</span>`; dots.innerHTML = ''; return; }
+  const cols = G.diceCols || [G.turn, G.turn];
+  let used = [false, false], dotHtml = '';
+  if (G.phase === 'moving') {
+    const left = need();
+    if (d[0] === d[1]) {
+      for (let i = 0; i < 4; i++) dotHtml += `<i class="${i < left ? '' : 'used'}"></i>`;
+      used = left === 0 ? [true, true] : [false, false];
+    } else if (left === 0) used = [true, true];
+    else {
+      const pl = G.played.map(m => m.die);
+      used = d.map(v => { const i = pl.indexOf(v); if (i >= 0) { pl.splice(i, 1); return true; } return false; });
+    }
+  } else if (G.phase !== 'opening') used = [true, true];
+  box.innerHTML = d.map((v, i) => `<svg class="die${used[i] ? ' used' : ''}" viewBox="0 0 28 28">${dieSVG(v, cols[i] === 1)}</svg>`).join('');
+  dots.innerHTML = dotHtml;
+}
+function rollAnim() { SFX.roll(); const b = $('dicebox'); b.classList.remove('rolling'); void b.offsetWidth; b.classList.add('rolling'); }
+
+function renderHeader() {
+  const nm = names();
+  for (const p of [0, 1]) {
+    $('nm' + p).textContent = (settings.mode === 'ai' || ONLINE) && p === 0 ? PROF.name : nm[p];
+    $('av' + p).innerHTML = avatarSVG(playerAvatar(p), 30) + `<i class="side ${p ? 'cb' : 'cw'}"></i>`;
+    $('sc' + p).textContent = score[p];
+    $('pip' + p).textContent = pipCount(G.s, p) + ' pips';
+    $('pl' + p).classList.toggle('on', G.phase !== 'opening' && G.phase !== 'over' && (G.phase === 'offer' ? 1 - G.offerFrom : G.turn) === p);
+  }
+}
+
+function ring(p, stroke, sw, fill) { return `<circle cx="${p.x}" cy="${p.y}" r="19.5" fill="${fill || 'none'}" stroke="${stroke}" stroke-width="${sw}"/>`; }
+function topPos(key) { const arr = vis[key]; return posFor(isNaN(+key) ? key : +key, arr.length - 1, arr.length); }
+
+function renderOverlay() {
+  let h = '', hl = '';
+  for (const key in vis) {
+    const n = vis[key].length;
+    if ((n > 5 && !isNaN(+key)) || (n > 4 && key[0] === 'B')) {
+      const p = topPos(key), black = vis[key][n - 1] >= 15;
+      h += `<text x="${p.x}" y="${p.y + 6}" text-anchor="middle" font-size="16" font-weight="800" fill="${black ? '#f2f2f2' : '#222'}" pointer-events="none" font-family="-apple-system,system-ui,sans-serif">${n}</text>`;
+    }
+  }
+  if (G.phase === 'moving' && !isAI(G.turn) && need() > 0) {
+    const p = G.turn, sg = p === 0 ? 1 : -1;
+    if (G.sel == null) {
+      const srcs = new Set(legalNextFrom(G.s, p, G.remaining, need()).map(m => m.from));
+      for (const s of srcs) h += ring(topPos(s === BAR ? 'B' + p : s), 'rgba(242,193,78,.55)', 2);
+    } else {
+      h += ring(topPos(G.sel === BAR ? 'B' + p : G.sel), '#f2c14e', 3.5);
+      for (const [to] of G.dests) {
+        if (to === OFF) {
+          const x = M + 13 * C + TG, y = p === 0 ? H / 2 + 4 : M + 2;
+          hl += `<rect x="${x + 2}" y="${y}" width="${C - 4}" height="${H / 2 - M - 6}" rx="6" fill="rgba(242,193,78,.35)"/>`;
+          h += `<rect class="pulse" x="${x + 2}" y="${y}" width="${C - 4}" height="${H / 2 - M - 6}" rx="6" fill="none" stroke="#f2c14e" stroke-width="3"/>`;
+        } else {
+          const cx = colX(ptCol(to)), top = to >= 12, L = HALF - 14, y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
+          hl += `<path d="M${cx - C / 2 + 1.5} ${y0}L${cx + C / 2 - 1.5} ${y0}L${cx} ${y1}Z" fill="#ffb000" fill-opacity=".9" stroke="#2a1d00" stroke-width="2.5"/>`;
+          const c = G.s.pts[to] * sg, n = c > 0 ? c : 0, qq = posFor(to, n, n + 1);
+          h += `<circle class="pulse" cx="${qq.x}" cy="${qq.y}" r="15" fill="#f2c14e" stroke="#2a1d00" stroke-width="3"/><circle cx="${qq.x}" cy="${qq.y}" r="5" fill="#2a1d00"/>`;
+        }
+      }
+    }
+  }
+  document.querySelectorAll('.ck.lift').forEach(e => e.classList.remove('lift'));
+  if (G.sel != null && G.phase === 'moving') { const arr = vis[G.sel === BAR ? 'B' + G.turn : G.sel]; if (arr && arr.length) $('ck' + arr[arr.length - 1]).classList.add('lift'); }
+  if (G.hintArrows && G.phase === 'moving' && G.played.length === 0) h += arrowsSVG(G.s, G.turn, G.hintArrows, '#4ade80');
+  $('hlLayer').innerHTML = hl;
+  $('ovLayer').innerHTML = h;
+}
+
+function btn(act, label, cls, dis) { return `<button class="b ${cls || ''}" data-act="${act}"${dis ? ' disabled' : ''}>${label}</button>`; }
+function chip(p) { return `<span class="chip ${p ? 'cb' : 'cw'}" style="display:inline-block;vertical-align:-2px;margin-right:6px"></span>`; }
+
+function renderControls() {
+  const nm = names(), p = G.turn;
+  let st = '', h = '';
+  switch (G.phase) {
+    case 'opening':
+      st = G.msg || 'Each side rolls one die. Higher number starts.';
+      h = btn('roll', 'Roll', 'primary'); break;
+    case 'preroll':
+      if (isAI(p)) st = `${esc(names()[p])} ${ONLINE ? 'is thinking…' : 'to play…'}`;
+      else {
+        st = `${chip(p)}<b>${nm[p]}</b> to roll` + (G.msg ? ` · ${G.msg}` : '');
+        if (coachOn()) h += btn('coachCube', 'Coach', 'coach');
+        if (canDouble(p)) h += btn('double', `Double to ${G.cube * 2}`);
+        h += btn('roll', 'Roll', 'primary');
+      }
+      break;
+    case 'moving':
+      if (isAI(p)) st = `${esc(names()[p])} is moving…`;
+      else {
+        const left = need();
+        st = G.required === 0 ? `${chip(p)}No legal moves. Tap Done.` : left > 0 ? `${chip(p)}<b>${nm[p]}</b>: ${left} move${left > 1 ? 's' : ''} left` : `${chip(p)}Tap <b>Done</b> to lock in, or Undo`;
+        h = (coachOn() && G.required > 0 ? btn('hint', 'Hint', 'coach') : '') + btn('undo', 'Undo', '', !G.undo.length) + btn('done', 'Done', 'primary', left > 0);
+      }
+      break;
+    case 'offer': {
+      const t = 1 - G.offerFrom;
+      if (isAI(t)) st = `${esc(names()[t])} is considering the double…`;
+      else {
+        st = `${chip(G.offerFrom)}<b>${nm[G.offerFrom]}</b> doubles to ${G.cube * 2}. ${nm[t]}: take or drop?`;
+        h = (coachOn() ? btn('coachTake', 'Coach', 'coach') : '') + btn('drop', `Drop (−${G.cube})`) + btn('take', `Take at ${G.cube * 2}`, 'primary');
+      }
+      break;
+    }
+    case 'over': {
+      const r = G.result, wn = nm[r.winner];
+      const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped` : ['', 'single game', 'gammon', 'backgammon'][r.type];
+      const verb = settings.mode === 'ai' && r.winner === 0 ? 'win' : 'wins';
+      st = `${chip(r.winner)}<b>${wn} ${verb} ${r.points} point${r.points > 1 ? 's' : ''}</b> · ${how}`;
+      h = G.resultHidden ? btn('results', 'Results') + btn('new', 'New game', 'primary') : '';
+      if (!G.resultHidden) st = '';
+      break;
+    }
+  }
+  if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
+  $('status').innerHTML = st;
+  $('controls').innerHTML = h;
+}
+
+function render() {
+  renderHeader(); renderDice(); renderOverlay(); renderControls(); renderResult();
+  $('cubeTxt').textContent = G.cube === 1 && G.cubeOwner === -1 ? '64' : G.cube;
+  $('cube').style.transform = `translate(${cubePos().x}px,${cubePos().y}px)`;
+}
+
+let toastT = null;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1500); }
+
+// ---------- game flow ----------
+function newGame(keepToken) {
+  if (ONLINE) leaveOnline();
+  token++;
+  G = { s: newState(), phase: 'opening', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: Date.now().toString(36), opening: true, couldDouble: false };
+  vis = buildVis(G.s);
+  layoutAll(true); render(); save();
+}
+
+function beginMoving(p, d1, d2, cols) {
+  G.turn = p; G.dice = [d1, d2]; G.diceCols = cols || [p, p];
+  G.turnStart = cloneS(G.s);
+  const { rem, req } = turnSetup(G.s, p, d1, d2);
+  G.remaining = rem; G.required = req; G.played = []; G.undo = []; G.sel = null; G.dests = null; G.msg = ''; G.hintArrows = null;
+  G.phase = 'moving';
+  autoSelectBar();
+}
+
+function autoSelectBar() {
+  G.sel = null; G.dests = null;
+  if (!isAI(G.turn) && G.s.bar[G.turn] > 0 && need() > 0) {
+    const d = destsFrom(BAR); if (d.size) { G.sel = BAR; G.dests = d; }
+  }
+}
+
+function destsFrom(src) {
+  const p = G.turn, map = new Map();
+  const better = (a, b) => {
+    if (!b) return true;
+    if (a.path.length !== b.path.length) return a.path.length < b.path.length;
+    if (a.ihit !== b.ihit) return !a.ihit;
+    return a.path[0].die < b.path[0].die;
+  };
+  const q = [{ s: G.s, rem: G.remaining, need: need(), pos: src, path: [] }];
+  while (q.length) {
+    const n = q.shift();
+    if (n.need <= 0) continue;
+    for (const m of legalNextFrom(n.s, p, n.rem, n.need)) {
+      if (m.from !== n.pos) continue;
+      const path = n.path.concat([m]);
+      const cand = { path, ihit: n.path.some(x => x.hit) };
+      if (better(cand, map.get(m.to))) map.set(m.to, cand);
+      if (m.to !== OFF) {
+        const s2 = cloneS(n.s); applyMove(s2, p, m);
+        const r2 = n.rem.slice(); r2.splice(r2.indexOf(m.die), 1);
+        q.push({ s: s2, rem: r2, need: n.need - 1, pos: m.to, path });
+      }
+    }
+  }
+  return map;
+}
+
+function applyPath(path) {
+  G.undo.push({ s: cloneS(G.s), remaining: G.remaining.slice(), played: G.played.slice(), vis: cloneVis(vis) });
+  for (const m of path) {
+    visMove(G.turn, m); applyMove(G.s, G.turn, m);
+    G.remaining.splice(G.remaining.indexOf(m.die), 1); G.played.push(m);
+  }
+  autoSelectBar(); G.hintArrows = null;
+  layoutAll(true); render();
+}
+
+function onBoardTap(loc) {
+  if (G.phase !== 'moving' || isAI(G.turn) || need() <= 0) return;
+  const p = G.turn, sg = p === 0 ? 1 : -1;
+  const dkey = loc === 'OFF' ? OFF : loc === 'BAR' ? null : +loc;
+  if (G.sel != null && dkey != null && G.dests && G.dests.has(dkey)) { applyPath(G.dests.get(dkey).path); return; }
+  let src = null;
+  if (G.s.bar[p] > 0) src = BAR;
+  else if (dkey != null && dkey !== OFF && G.s.pts[dkey] * sg > 0) src = dkey;
+  if (src === null || (G.sel === src && src !== BAR)) { G.sel = null; G.dests = null; renderOverlay(); return; }
+  const d = destsFrom(src);
+  if (!d.size) { G.sel = null; G.dests = null; renderOverlay(); toast('No legal move from there'); return; }
+  G.sel = src; G.dests = d;
+  renderOverlay();
+}
+
+function undo() {
+  const u = G.undo.pop(); if (!u) return;
+  G.s = u.s; G.remaining = u.remaining; G.played = u.played; vis = u.vis;
+  autoSelectBar(); layoutAll(true); render();
+}
+
+function stuckForAnyRoll(s, p) {
+  for (let a = 1; a <= 6; a++) for (let b = a; b <= 6; b++) if (turnSetup(s, p, a, b).req > 0) return false;
+  return true;
+}
+function done() {
+  if (G.phase !== 'moving' || need() > 0) return;
+  if (ONLINE) { const mv = G.played.map(m => ONLINE.me === 1 ? mirM(m) : m).map(m => ({ from: m.from, to: m.to, die: m.die })); onlineAct('move', { moves: mv }); return; }
+  const p = G.turn;
+  G.undo = []; G.sel = null; G.dests = null; G.hintArrows = null;
+  G.rec.push({ t: 'turn', p, s0: G.turnStart, dice: G.dice.slice(), cube: { v: G.cube, o: G.cubeOwner }, couldDouble: !!G.couldDouble, opening: !!G.opening, s1: cloneS(G.s) });
+  G.opening = false;
+  if (G.s.off[p] === 15) { endGame(p, winType(G.s, p), false); return; }
+  G.turn = 1 - p; G.phase = 'preroll'; G.turnStart = null; G.played = []; G.remaining = []; G.required = 0; G.msg = '';
+  // No legal move with any roll (e.g. on the bar against a closed board): skip that player's turn.
+  if (stuckForAnyRoll(G.s, G.turn) && !stuckForAnyRoll(G.s, p)) {
+    const nm = names()[G.turn];
+    G.rec.push({ t: 'skip', p: G.turn });
+    G.msg = `${nm} can't move with any roll, turn skipped`;
+    toast(`${nm} ${settings.mode === 'ai' && G.turn === 0 ? 'are' : 'is'} closed out. Turn skipped`);
+    G.turn = p;
+  }
+  render(); save();
+  if (isAI(G.turn)) aiTurn();
+}
+
+function doRoll() {
+  if (ONLINE) { if (G.phase === 'preroll' && G.turn === 0) onlineAct('roll'); return; }
+  if (G.phase === 'opening') {
+    const a = rollDie(), b = rollDie();
+    G.dice = [a, b]; G.diceCols = [0, 1];
+    if (a === b) { G.msg = `Both rolled ${a}. Roll again.`; rollAnim(); render(); save(); return; }
+    const first = a > b ? 0 : 1;
+    beginMoving(first, a, b, [0, 1]);
+    rollAnim(); render(); save();
+    toast(`${names()[first]} ${settings.mode === 'ai' && first === 0 ? 'go' : 'goes'} first`);
+    if (isAI(first)) aiTurn();
+    return;
+  }
+  if (G.phase !== 'preroll') return;
+  G.couldDouble = canDouble(G.turn);
+  beginMoving(G.turn, rollDie(), rollDie());
+  rollAnim(); render(); save();
+}
+
+function offerDouble(p) {
+  if (G.phase !== 'preroll' || G.turn !== p || !canDouble(p)) return;
+  if (ONLINE) { onlineAct('double'); return; }
+  G.rec.push({ t: 'double', p, s0: cloneS(G.s), cube: { v: G.cube, o: G.cubeOwner } });
+  G.phase = 'offer'; G.offerFrom = p; G.msg = ''; SFX.cube(); buzz(30);
+  render(); save();
+  if (isAI(1 - p)) aiRespond();
+}
+function takeDouble() {
+  if (G.phase !== 'offer') return;
+  if (ONLINE) { onlineAct('take'); return; }
+  const taker = 1 - G.offerFrom;
+  G.rec.push({ t: 'take', p: taker, s0: cloneS(G.s), cube: { v: G.cube, o: G.cubeOwner } });
+  G.cube *= 2; G.cubeOwner = taker; G.turn = G.offerFrom; G.phase = 'preroll'; G.offerFrom = null;
+  G.msg = `${names()[taker]} took. Cube at ${G.cube}`;
+  render(); save();
+  if (isAI(G.turn)) aiTurn();
+}
+function dropDouble() {
+  if (G.phase !== 'offer') return;
+  if (ONLINE) { onlineAct('drop'); return; }
+  G.rec.push({ t: 'drop', p: 1 - G.offerFrom, s0: cloneS(G.s), cube: { v: G.cube, o: G.cubeOwner } });
+  endGame(G.offerFrom, 'drop', true);
+}
+function endGame(w, type, dropped) {
+  const pts = dropped ? G.cube : G.cube * type;
+  score[w] += pts;
+  G.result = { winner: w, points: pts, type };
+  G.phase = 'over';
+  saveHistory();
+  render(); save();
+  if (settings.mode !== 'ai' || w === 0) SFX.win();
+  checkUnlocks();
+}
+
+// ---------- AI ----------
+async function aiTurn() {
+  if (ONLINE) return;
+  if (aiTok === token) return;
+  const tk = token; aiTok = tk;
+  try {
+    while (tk === token && isAI(G.turn) && (G.phase === 'preroll' || G.phase === 'moving')) {
+      if (G.phase === 'preroll') {
+        render(); await sleep(450); await frame(); if (tk !== token) return;
+        if (canDouble(1) && await aiWantsDouble()) { if (tk !== token) return; offerDouble(1); return; }
+        if (tk !== token) return;
+        G.couldDouble = canDouble(1);
+        beginMoving(1, rollDie(), rollDie()); rollAnim(); render(); save();
+        await sleep(650); if (tk !== token) return;
+      }
+      if (G.phase === 'moving') {
+        await frame();
+        const moves = await aiChooseMoves();
+        if (tk !== token) return;
+        if (moves && moves.length) for (const m of moves) { applyPath([m]); await sleep(430); if (tk !== token) return; }
+        else { render(); await sleep(900); if (tk !== token) return; toast('Computer has no move'); }
+        await sleep(250); if (tk !== token) return;
+        done();
+      }
+    }
+  } finally { if (aiTok === tk) aiTok = null; }
+}
+async function aiRespond() {
+  if (ONLINE) return;
+  const tk = token; await sleep(700); await frame(); if (tk !== token || G.phase !== 'offer') return;
+  const take = await aiWantsTake();
+  if (tk !== token || G.phase !== 'offer') return;
+  if (take) { toast(`Computer takes. Cube at ${G.cube * 2}`); takeDouble(); }
+  else { toast('Computer drops'); dropDouble(); }
+}
+
+// ---------- analysis engine (Web Worker) ----------
+const Eng = { w: null, ready: false, failed: false, id: 0, pend: new Map() };
+Eng.readyP = new Promise(r => { Eng._resolve = r; });
+function engCall(type, a, transfer, onProgress) {
+  return new Promise((res, rej) => {
+    const id = ++Eng.id; Eng.pend.set(id, { res, rej, onProgress });
+    Eng.w.postMessage({ id, type, a }, transfer || []);
+  });
+}
+async function initEngine() {
+  try {
+    const src = $('workerSrc').textContent;
+    Eng.w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    Eng.w.onmessage = e => {
+      const d = e.data, p = Eng.pend.get(d.id); if (!p) return;
+      if (d.progress !== undefined) { if (p.onProgress) p.onProgress(d.progress); return; }
+      Eng.pend.delete(d.id);
+      if (d.error) p.rej(new Error(d.error)); else p.res(d.r);
+    };
+    const resp = await fetch('engine_data.json');
+    if (!resp.ok) throw new Error('engine data ' + resp.status);
+    const j = await resp.json();
+    const dec = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    const w = dec(j.w), b = dec(j.b);
+    await engCall('init', { w, b }, [w, b]);
+    Eng.ready = true;
+  } catch (e) { Eng.failed = true; console.warn('engine unavailable', e); }
+  Eng._resolve(Eng.ready);
+  render();
+  pendingAnalyses();
+}
+async function engineOK() {
+  if (Eng.ready) return true;
+  if (Eng.failed) return false;
+  return Promise.race([Eng.readyP, sleep(6000).then(() => false)]);
+}
+const cubeNow = () => ({ v: G.cube, o: G.cubeOwner });
+function useEngineAI() { return settings.level !== 'easy'; }
+
+async function aiWantsDouble() {
+  if (useEngineAI() && await engineOK()) {
+    try { return await engCall('aiDouble', { s: G.s, p: 1, cube: cubeNow(), level: settings.level }); } catch (e) { }
+  }
+  return aiShouldDouble(G.s, 1, 'normal');
+}
+async function aiWantsTake() {
+  if (useEngineAI() && await engineOK()) {
+    try { return await engCall('aiTake', { s: G.s, doubler: G.offerFrom, cube: cubeNow(), level: settings.level }); } catch (e) { }
+  }
+  return aiShouldTake(G.s, G.offerFrom, 'normal');
+}
+// returns engine move objects with hit flags, validated against the rules engine
+async function aiChooseMoves() {
+  if (useEngineAI() && await engineOK()) {
+    try {
+      const mv = await engCall('aiMove', { s: G.s, p: 1, d1: G.dice[0], d2: G.dice[1], cube: cubeNow(), level: settings.level });
+      const v = validateMoves(G.s, 1, mv || []);
+      if (v) return v;
+    } catch (e) { console.warn(e); }
+  }
+  const pick = aiPick(G.s, 1, G.dice[0], G.dice[1], settings.level === 'easy' ? 'easy' : 'normal');
+  return pick ? pick.moves : [];
+}
+function validateMoves(s0, p, list) {
+  const s = cloneS(s0), out = [];
+  for (const m of list) {
+    const c = singleMoves(s, p, m.die).find(x => x.from === m.from && x.to === m.to);
+    if (!c) return null;
+    applyMove(s, p, c); out.push(c);
+  }
+  if (out.length !== G.required) return null;
+  return out;
+}
+
+// ---------- arrows & static boards ----------
+function arrowsSVG(s0, p, moves, color, dash) {
+  const sg = p === 0 ? 1 : -1, s = cloneS(s0);
+  let h = '', k = 0;
+  const cnt = key => key === 'B0' ? s.bar[0] : key === 'B1' ? s.bar[1] : key === 'O0' ? s.off[0] : key === 'O1' ? s.off[1] : Math.abs(s.pts[key]);
+  for (const m of moves) {
+    const fk = m.from === BAR ? 'B' + p : m.from;
+    const nf = cnt(fk), a = posFor(fk, Math.max(0, nf - 1), Math.max(1, nf));
+    let b;
+    if (m.to === OFF) b = { x: colX(13), y: p === 0 ? H - M - 60 : M + 60 };
+    else { const own = s.pts[m.to] * sg > 0 ? Math.abs(s.pts[m.to]) : 0; b = posFor(m.to, own, own + 1); }
+    const c = singleMoves(s, p, m.die).find(x => x.from === m.from && x.to === m.to);
+    if (c) applyMove(s, p, c);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(60, L * 0.25) * (k % 2 ? -1 : 1);
+    const cx = mx - dy / L * bend, cy = my + dx / L * bend;
+    h += `<path d="M${a.x} ${a.y}Q${cx} ${cy} ${b.x} ${b.y}" fill="none" stroke="#0b0f0d" stroke-width="8" stroke-linecap="round" opacity=".55"/>`;
+    h += `<path d="M${a.x} ${a.y}Q${cx} ${cy} ${b.x} ${b.y}" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round" ${dash ? 'stroke-dasharray="9 7"' : ''}/>`;
+    const ang = Math.atan2(b.y - cy, b.x - cx);
+    const ax = b.x - Math.cos(ang) * 4, ay = b.y - Math.sin(ang) * 4;
+    h += `<path d="M${ax + Math.cos(ang) * 6} ${ay + Math.sin(ang) * 6}L${ax + Math.cos(ang + 2.5) * 13} ${ay + Math.sin(ang + 2.5) * 13}L${ax + Math.cos(ang - 2.5) * 13} ${ay + Math.sin(ang - 2.5) * 13}Z" fill="${color}" stroke="#0b0f0d" stroke-width="1.5"/>`;
+    k++;
+  }
+  return h;
+}
+function checkerSVG(x, y, black, slab) {
+  return `<g transform="translate(${x},${y}) scale(1,${slab ? 0.3 : 1})">${checkerShape(PROF.equip.checkers, black ? 1 : 0, 'cg')}</g>`;
+}
+let staticBoardN = 0;
+function staticBoard(s, opt) {
+  opt = opt || {};
+  let h = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="sboard">` + boardBase();
+  const lab = (x, y, n, black) => `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="16" font-weight="800" fill="${black ? '#f2f2f2' : '#222'}" font-family="-apple-system,system-ui,sans-serif">${n}</text>`;
+  for (let k = 0; k < 24; k++) {
+    const v = s.pts[k], n = Math.abs(v); if (!n) continue;
+    for (let j = 0; j < n; j++) { const q = posFor(k, j, n); h += checkerSVG(q.x, q.y, v < 0); }
+    if (n > 5) { const q = posFor(k, n - 1, n); h += lab(q.x, q.y, n, v < 0); }
+  }
+  for (const p of [0, 1]) {
+    for (let j = 0; j < s.bar[p]; j++) { const q = posFor('B' + p, j, s.bar[p]); h += checkerSVG(q.x, q.y, p === 1); }
+    for (let j = 0; j < s.off[p]; j++) { const q = posFor('O' + p, j, s.off[p]); h += checkerSVG(q.x, q.y, p === 1, true); }
+  }
+  if (opt.cube) {
+    const c = opt.cube, q = c.o === 0 ? { x: colX(13), y: H - M - 21 } : c.o === 1 ? { x: colX(13), y: M + 21 } : { x: colX(6), y: H / 2 };
+    h += `<g transform="translate(${q.x},${q.y})">${cubeSVG(c.v === 1 && c.o === -1 ? 64 : c.v).replace('id="cubeTxt"', '')}</g>`;
+  }
+  if (opt.dice) {
+    const cx = opt.diceP === 0 ? M + 9.5 * C : M + 3 * C;
+    opt.dice.forEach((v, i) => { h += `<g transform="translate(${cx - 32 + i * 36},${H / 2 - 15})"><svg width="30" height="30" viewBox="0 0 28 28">${dieSVG(v, opt.diceP === 1)}</svg></g>`; });
+  }
+  for (const a of opt.arrows || []) h += arrowsSVG(s, a.p, a.moves, a.color, a.dash);
+  // unique ids per static board: Safari mis-resolves duplicate gradient ids across the page
+  const sfx = '_s' + (++staticBoardN);
+  h = h.replace(/id="(\w+)"/g, `id="$1${sfx}"`).replace(/url\(#(\w+)\)/g, `url(#$1${sfx})`);
+  return h + '</svg>';
+}
+
+// ---------- coach (practice vs computer only) ----------
+function coachOn() { return settings.coach && settings.mode === 'ai'; }
+function modal(title, bodyHtml, buttons) {
+  return new Promise(res => {
+    $('mTitle').textContent = title;
+    $('mBody').innerHTML = bodyHtml;
+    $('mBtns').innerHTML = buttons.map((b, i) => `<button class="b ${b.cls || ''}" data-i="${i}">${b.label}</button>`).join('');
+    $('modalWrap').classList.add('open');
+    $('mBtns').onclick = e => { const t = e.target.closest('[data-i]'); if (!t) return; $('modalWrap').classList.remove('open'); res(buttons[+t.dataset.i].v); };
+  });
+}
+const fmtEq = e => (e >= 0 ? '+' : '−') + Math.abs(e).toFixed(3);
+const pct = x => Math.round(x * 100) + '%';
+const GRADE_LABEL = { best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder', forced: 'Forced' };
+function gradeChip(g) { return `<span class="gchip g-${g}">${GRADE_LABEL[g] || g}</span>`; }
+function whyHtml(why) { return why && why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''; }
+function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+async function coachHint() {
+  if (!await engineOK()) { toast('Coach needs the analysis engine'); return; }
+  const tk = token;
+  $('status').innerHTML = 'Coach is thinking…';
+  const r = await engCall('analyzeMove', { s: G.turnStart, p: G.turn, d1: G.dice[0], d2: G.dice[1], cube: cubeNow(), played: null, plies: 1 });
+  if (tk !== token || G.phase !== 'moving') return;
+  if (r.forced || !r.cands) { renderControls(); toast(r.none ? 'No legal moves' : 'Only one legal move'); return; }
+  const top = r.cands[0].eq;
+  const rows = r.cands.slice(0, 3).map((c, i) => `<div class="crow"><span>${i + 1}. <b>${esc(c.text)}</b></span><span>${i === 0 ? 'best' : fmtEq(c.eq - top)}</span></div>`).join('');
+  const v = await modal('Coach: best moves', `${rows}<p class="mnote">Win chance with the best move: ${pct(r.cands[0].win)}.</p>`,
+    [{ label: 'Close', v: 'close' }, { label: G.played.length ? 'Undo & show' : 'Show on board', v: 'show', cls: 'primary' }]);
+  if (v === 'show' && tk === token && G.phase === 'moving') {
+    while (G.undo.length) undo();
+    G.hintArrows = r.cands[0].moves;
+  }
+  render();
+}
+async function onDone() {
+  if (!(coachOn() && !isAI(G.turn) && G.required > 0)) { done(); return; }
+  if (!await engineOK()) { done(); return; }
+  const tk = token;
+  $('status').innerHTML = 'Coach is checking your move…';
+  let r;
+  try { r = await engCall('analyzeMove', { s: G.turnStart, p: G.turn, d1: G.dice[0], d2: G.dice[1], cube: cubeNow(), played: G.s, plies: 1 }); } catch (e) { done(); return; }
+  if (tk !== token || G.phase !== 'moving') return;
+  if (!r.played || r.err < 0.06) { done(); return; }
+  const body = `<p>You played <b>${esc(r.played.text)}</b>. The best move is <b>${esc(r.best.text)}</b>. Yours costs ${r.err.toFixed(3)} in equity.</p>${whyHtml(r.why)}`;
+  const v = await modal(r.grade === 'blunder' ? 'Coach: that\'s a blunder' : 'Coach: that\'s a mistake', body,
+    [{ label: 'Keep my move', v: 'keep' }, { label: 'Show best', v: 'show' }, { label: 'Try again', v: 'retry', cls: 'primary' }]);
+  if (tk !== token || G.phase !== 'moving') return;
+  if (v === 'keep') done();
+  else { while (G.undo.length) undo(); if (v === 'show') G.hintArrows = r.best.moves; render(); }
+}
+async function coachCube() {
+  if (!await engineOK()) { toast('Coach needs the analysis engine'); return; }
+  const tk = token;
+  const r = await engCall('cube', { s: G.s, p: G.turn, cube: cubeNow(), plies: 1 });
+  if (tk !== token) return;
+  const can = canDouble(G.turn);
+  const adv = !can ? 'You can\'t double right now (your opponent owns the cube).' : r.shouldDouble ? (r.shouldTake ? 'Double. Your opponent should take.' : 'Double. Your opponent should drop.') : (r.ND > r.DP ? 'Don\'t double: you\'re too good. Play on for a gammon.' : 'No double yet. Just roll.');
+  await modal('Coach: cube advice', `<p><b>${adv}</b></p><p class="mnote">You win ${pct(r.win)} (gammons ${pct(r.wing)}, losing gammons ${pct(r.loseg)}).</p><div class="eqt"><span>No double</span><b>${fmtEq(r.ND)}</b><span>Double, take</span><b>${fmtEq(r.DT)}</b><span>Double, pass</span><b>${fmtEq(r.DP)}</b></div>`, [{ label: 'Got it', v: 1, cls: 'primary' }]);
+}
+async function coachTake() {
+  if (!await engineOK()) { toast('Coach needs the analysis engine'); return; }
+  const tk = token;
+  const r = await engCall('cube', { s: G.s, p: G.offerFrom, cube: cubeNow(), plies: 1 });
+  if (tk !== token) return;
+  const takeEq = -r.DT, dropEq = -r.DP;
+  await modal('Coach: take or drop?', `<p><b>${takeEq >= dropEq ? 'Take.' : 'Drop.'}</b> ${takeEq >= dropEq ? 'You lose less on average by playing on at the higher cube.' : 'Playing on would cost more than giving up the current stake.'}</p><p class="mnote">Your winning chances: ${pct(1 - r.win)}.</p><div class="eqt"><span>Take</span><b>${fmtEq(takeEq)}</b><span>Drop</span><b>${fmtEq(dropEq)}</b></div>`, [{ label: 'Got it', v: 1, cls: 'primary' }]);
+}
+
+// ---------- history ----------
+const HKEY = 'bg-history-v1';
+let HIST = [];
+function loadHistory() { try { HIST = JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch (e) { HIST = []; } }
+function storeHistory() {
+  // keep full analysis for the latest 12 games, summaries for the rest
+  HIST = HIST.slice(-60);
+  HIST.forEach((h, i) => { if (i < HIST.length - 12 && h.an) { h.sum = h.an.summary; delete h.an; } });
+  for (let tries = 0; tries < 5; tries++) {
+    try { localStorage.setItem(HKEY, JSON.stringify(HIST)); return; }
+    catch (e) { const old = HIST.find(h => h.an); if (old) { old.sum = old.an.summary; delete old.an; } else HIST.shift(); }
+  }
+}
+function saveHistory() {
+  if (HIST.some(h => h.id === G.gid)) return;
+  HIST.push({ id: G.gid, date: Date.now(), mode: settings.mode, level: settings.level, names: names(), result: G.result, rec: G.rec, an: null, sum: null, cube: G.cube });
+  storeHistory();
+  analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
+}
+const lastHistoryId = () => HIST.length ? HIST[HIST.length - 1].id : null;
+const analyzing = new Map();
+function analyzeEntry(h, onProgress) {
+  if (h.an) return Promise.resolve(h.an);
+  if (analyzing.has(h.id)) { const a = analyzing.get(h.id); if (onProgress) a.listeners.push(onProgress); return a.p; }
+  const st = { listeners: onProgress ? [onProgress] : [] };
+  st.p = (async () => {
+    if (!await engineOK()) throw new Error('engine unavailable');
+    const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
+    h.an = an; h.sum = an.summary; storeHistory();
+    if (G && G.gid === h.id) renderResult();
+    checkUnlocks();
+    return an;
+  })();
+  analyzing.set(h.id, st);
+  st.p.finally(() => analyzing.delete(h.id));
+  return st.p;
+}
+function pendingAnalyses() { for (const h of HIST.slice(-3)) if (!h.an && !h.sum && h.rec && h.rec.length) analyzeEntry(h).catch(() => { }); }
+
+// ---------- review ----------
+const RV = { h: null, items: [], idx: 0, filter: 'all' };
+function overlayOpen(id, o) { $(id).classList.toggle('open', o); }
+async function openReview(id) {
+  const h = HIST.find(x => x.id === id);
+  overlayOpen('review', true);
+  if (!h) { $('revBody').innerHTML = `<p class="empty">No finished game to review yet.</p>`; return; }
+  RV.h = h; RV.idx = 0;
+  if (!h.an) {
+    if (!h.rec || !h.rec.length) { $('revBody').innerHTML = `<p class="empty">This game has no moves to review.</p>`; return; }
+    $('revBody').innerHTML = `<div class="prog"><div class="pbar"><i id="pfill"></i></div><p id="ptext">Analyzing every move with the engine…</p></div>`;
+    try {
+      await analyzeEntry(h, f => { const el = $('pfill'); if (el) el.style.width = Math.round(f * 100) + '%'; });
+    } catch (e) {
+      $('revBody').innerHTML = `<p class="empty">The analysis engine isn't available here, so this game can't be reviewed.</p>`; return;
+    }
+    if (RV.h !== h) return;
+  }
+  buildReview();
+}
+const SKILL = [[2.5, 'World class'], [5, 'Expert'], [8, 'Advanced'], [12, 'Intermediate'], [18, 'Casual'], [1e9, 'Beginner']];
+const skill = pr => SKILL.find(([t]) => pr <= t)[1];
+const isYou = n => n === 'You';
+const vb = (n, base, third) => isYou(n) ? base : third;
+const poss = n => isYou(n) ? 'your' : n + '\'s';
+const ptsTxt = x => x < 0.005 ? 'nothing' : `about ${x.toFixed(2)} point${x >= 0.995 && x < 1.005 ? '' : 's'}`;
+function winBar(pName, p, w) {
+  return `<div class="wbar ${p ? 'bb' : 'wb'}"><div class="wfill ${p ? 'b' : 'w'}" style="width:${Math.round(w * 100)}%"></div></div><div class="wlab"><span>${esc(pName)}: ${pct(w)} to win</span><span>${pct(1 - w)}</span></div>`;
+}
+function buildReview() {
+  const h = RV.h, an = h.an, nm = h.names;
+  RV.items = [];
+  an.events.forEach((r, k) => {
+    const ev = h.rec[k];
+    if (r.cube) RV.items.push({ kind: 'cube', r, ev, g: r.cube.grade });
+    if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
+  });
+  const S = an.summary;
+  const luckTxt = l => l > 0.15 ? `Lucky dice <small>(gained about ${l.toFixed(1)} pts)</small>` : l < -0.15 ? `Unlucky dice <small>(cost about ${(-l).toFixed(1)} pts)</small>` : 'Average dice';
+  const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
+  const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
+    <div class="lvl">${skill(S[p].pr)}</div>
+    <div class="srow"><span>Moves</span><b>${skill(S[p].moveErr)}</b></div>
+    <div class="srow"><span>Cube</span><b>${S[p].cubeN ? skill(S[p].cubeErr) : 'no decisions'}</b></div>
+    <div class="serrs">${errs(S[p].counts)}</div>
+    <div class="sluck">${luckTxt(S[p].luck)}</div></div>`;
+  $('revBody').innerHTML = `<div class="summary">${col(0)}${col(1)}</div>
+    <details class="explain"><summary>What do these mean?</summary>
+      <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one. The <b>level</b> under it comes from the same measure.</p>
+      <p><b>Grades</b> say how many points a decision cost on average, compared with the best choice: inaccuracy 0.03–0.06, mistake 0.06–0.12, blunder 0.12 or more. A game is usually worth 1 point times the cube, so a blunder throws away more than a tenth of a game.</p>
+      <p><b>Dice luck</b> compares the rolls you got with an average roll in each position, added up over the game.</p>
+      <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
+    <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
+    <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div><button class="b" id="revNext">Next ›</button></div>
+    <div id="revList"></div>`;
+  $('revPrev').onclick = () => stepReview(-1);
+  $('revNext').onclick = () => stepReview(1);
+  $('revFilter').onclick = e => { const v = e.target.dataset.v; if (!v) return; RV.filter = v; const vi = visibleItems(); if (!vi.includes(RV.idx)) RV.idx = vi[0] ?? 0; renderReview(); };
+  RV.filter = 'err';
+  const vi = visibleItems();
+  RV.idx = vi.length ? vi[0] : 0;
+  if (!vi.length) RV.filter = 'all';
+  renderReview();
+}
+function visibleItems() { return RV.items.map((it, i) => i).filter(i => RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g)); }
+function stepReview(d) { const vi = visibleItems(); const k = vi.indexOf(RV.idx); const n = vi[Math.max(0, Math.min(vi.length - 1, (k < 0 ? 0 : k) + d))]; if (n !== undefined) { RV.idx = n; renderReview(); } }
+function itemTitle(it, nm) {
+  const ev = it.ev, who = nm[ev.p];
+  if (it.kind === 'move') return `${who} rolled ${ev.dice[0]}-${ev.dice[1]}`;
+  const a = it.r.cube.action;
+  return `${who} ${a === 'no double' ? 'didn\'t double' : a === 'double' ? `doubled to ${ev.cube.v * 2}` : a === 'take' ? vb(who, 'took', 'took') : 'dropped'}`;
+}
+function cubeExplain(it, nm) {
+  const c = it.r.cube, ev = it.ev, p = ev.p, a = c.action;
+  const doubler = a === 'take' || a === 'drop' ? 1 - p : p, D = nm[doubler], T = nm[1 - doubler];
+  const ok = c.err < 0.001, cost = ptsTxt(c.err * ev.cube.v);
+  let right, why;
+  if (a === 'take' || a === 'drop') {
+    const tw = 1 - c.win;
+    right = c.shouldTake ? 'take' : 'drop';
+    why = c.shouldTake
+      ? `${T} ${vb(T, 'win', 'wins')} ${pct(tw)} here. That's enough to keep playing at double stakes: taking usually needs roughly 25% or more.`
+      : `${T} only ${vb(T, 'win', 'wins')} ${pct(tw)}${c.wing > 0.15 ? `, and ${vb(T, 'lose', 'loses')} a gammon (double points) ${pct(c.wing)} of the time` : ''}. Playing on at double stakes loses more on average than giving up ${ev.cube.v} point${ev.cube.v > 1 ? 's' : ''} now.`;
+    const did = a === 'take' ? 'took' : 'dropped';
+    return { head: ok ? `Right call: ${T} ${did}.` : `${T} ${did}, but this was a ${right}.`, why, cost: ok ? '' : `Cost: ${cost}.`, win: c.win, who: D, whoP: doubler };
+  }
+  if (c.shouldDouble) { right = 'double'; why = `${D} ${vb(D, 'win', 'wins')} ${pct(c.win)} here, strong enough to double. ${c.shouldTake ? `${T} should take.` : `${T} should even drop.`}`; }
+  else if (c.ND > c.DP) { right = 'no double'; why = `${D} ${vb(D, 'are', 'is')} too strong to double: ${T} would just drop, but playing on wins more, because ${D} ${vb(D, 'win', 'wins')} a gammon (double points) ${pct(c.wing)} of the time.`; }
+  else { right = 'no double'; why = `${D} ${vb(D, 'win', 'wins')} ${pct(c.win)}. That's not enough yet: doubling usually needs roughly 70%, or a position that's about to swing.`; }
+  const did = a === 'double' ? 'doubled' : 'didn\'t double';
+  const head = ok ? `Right call: ${D} ${did}.` : (a === 'double' ? `${D} doubled too early.` : (c.ND > c.DP ? `${D} ${did}.` : `${D} should have doubled here.`));
+  return { head, why, cost: ok ? '' : `Cost: ${cost}.`, win: c.win, who: D, whoP: doubler };
+}
+function renderReview() {
+  const h = RV.h, nm = h.names, it = RV.items[RV.idx];
+  for (const b of $('revFilter').children) b.classList.toggle('on', b.dataset.v === RV.filter);
+  const vi = visibleItems();
+  $('revList').innerHTML = vi.length ? vi.map(i => { const x = RV.items[i]; return `<button class="ritem${i === RV.idx ? ' on' : ''}" data-i="${i}">${chip(x.ev.p)}<span class="rt">${esc(itemTitle(x, nm))}</span>${gradeChip(x.g)}</button>`; }).join('') : `<p class="empty">No errors in this game. Nice.</p>`;
+  $('revList').onclick = e => { const t = e.target.closest('[data-i]'); if (t) { RV.idx = +t.dataset.i; renderReview(); } };
+  if (!it) { $('revBoard').innerHTML = ''; $('revDetail').innerHTML = ''; $('revLegend').innerHTML = ''; return; }
+  const ev = it.ev, p = ev.p, P = nm[p];
+  let arrows = [], det = '', legend = '';
+  if (it.kind === 'move') {
+    const m = it.r.move;
+    det = `<div class="dhead">${chip(p)}<b>${esc(itemTitle(it, nm))}</b>${gradeChip(it.g)}</div>`;
+    if (m.none) det += `<p>No legal moves with this roll.</p>`;
+    else if (m.forced) { det += `<p>Only one legal move: ${esc(m.cands[0].text)}.</p>`; arrows.push({ p, moves: m.cands[0].moves, color: '#4ade80' }); }
+    else {
+      const best = m.played.rank === 1;
+      if (!best) arrows.push({ p, moves: m.best.moves, color: '#4ade80' });
+      arrows.push({ p, moves: m.played.moves, color: best ? '#4ade80' : '#ffffff', dash: !best });
+      legend = best ? `<span><i class="lg g"></i>${esc(P)}'s move (the best one)</span>` : `<span><i class="lg d"></i>${esc(isYou(P) ? 'Your' : P + '\'s')} move</span><span><i class="lg g"></i>Best move</span>`;
+      if (best) det += `<p><b>${esc(P)} ${vb(P, 'found', 'found')} the best move:</b> ${esc(m.played.text)}.</p>`;
+      else if (it.g === 'good') det += `<p>${esc(P)} played ${esc(m.played.text)}, nearly as good as the best move, ${esc(m.best.text)}. Cost: ${ptsTxt(m.err * ev.cube.v)}.</p>`;
+      else {
+        det += `<p>${esc(P)} played <b>${esc(m.played.text)}</b>. Better was <b class="t-best">${esc(m.best.text)}</b>.</p><p class="cost">Cost: ${ptsTxt(m.err * ev.cube.v)}.</p>`;
+        det += whyHtml(m.why);
+      }
+      det += winBar(P, p, best ? m.best.win : m.cands.find(c => c.text === m.played.text)?.win ?? m.best.win);
+      det += `<p class="mnote">Win chance after ${best ? 'this' : 'the played'} move. Moves are written from ${poss(P)} side: 13/7 means a checker from point 13 to point 7.</p>`;
+      if (m.cands.length > 1) {
+        const top = m.cands[0].eq;
+        det += `<details class="more"><summary>Other options</summary>${m.cands.slice(0, 5).map((c, i) => `<div class="crow${c.text === m.played.text ? ' me' : ''}"><span>${i + 1}. ${esc(c.text)}</span><span>${i === 0 ? 'best' : '−' + Math.max(0, top - c.eq).toFixed(2) + ' pts'}</span></div>`).join('')}</details>`;
+      }
+    }
+  } else {
+    const x = cubeExplain(it, nm), c = it.r.cube;
+    det = `<div class="dhead">${chip(p)}<b>${esc(itemTitle(it, nm))}</b>${gradeChip(it.g)}</div>`;
+    det += `<p><b>${esc(x.head)}</b></p><p>${esc(x.why)}</p>${x.cost ? `<p class="cost">${esc(x.cost)}</p>` : ''}`;
+    det += winBar(x.who, x.whoP, x.win);
+    det += `<details class="more"><summary>Show the numbers</summary><p class="mnote">Average points per game for ${esc(x.who)}, at the current stake:</p><div class="eqt"><span>Don't double</span><b>${fmtEq(c.ND)}</b><span>Double, opponent takes</span><b>${fmtEq(c.DT)}</b><span>Double, opponent drops</span><b>${fmtEq(c.DP)}</b></div></details>`;
+  }
+  $('revBoard').innerHTML = staticBoard(ev.s0, { arrows, cube: ev.cube, dice: it.kind === 'move' ? ev.dice : null, diceP: p });
+  $('revLegend').innerHTML = legend;
+  $('revDetail').innerHTML = det;
+  const L = $('revList'), on = L.querySelector('.ritem.on');
+  if (on && (on.offsetTop < L.scrollTop || on.offsetTop > L.scrollTop + L.clientHeight - 50)) L.scrollTop = on.offsetTop - 40;
+}
+
+// ---------- stats & trends ----------
+function openStats() {
+  overlayOpen('stats', true);
+  const games = HIST.filter(h => h.mode === 'ai' && (h.sum || h.an));
+  const all = HIST.filter(h => h.mode === 'ai');
+  let html = '';
+  if (!all.length) { $('statsBody').innerHTML = `<p class="empty">Play a game against the computer and your stats will show up here.</p>` + histList(); bindHist(); return; }
+  const sums = games.map(h => h.sum || h.an.summary);
+  const last = sums.slice(-10);
+  const avg = (arr, f) => arr.length ? arr.reduce((a, x) => a + f(x), 0) / arr.length : 0;
+  const wins = all.filter(h => h.result && h.result.winner === 0).length;
+  const pts = all.reduce((a, h) => a + (h.result ? (h.result.winner === 0 ? 1 : -1) * h.result.points : 0), 0);
+  html += `<div class="tiles">
+    <div class="tile"><b>${all.length}</b><span>games vs computer</span></div>
+    <div class="tile"><b>${Math.round(wins / all.length * 100)}%</b><span>won (${pts >= 0 ? '+' : ''}${pts} pts)</span></div>
+    <div class="tile"><b>${last.length ? Math.round(avg(last, s => s[0].accuracy)) : '—'}</b><span>accuracy, last 10</span></div>
+    <div class="tile"><b>${last.length ? avg(last, s => s[0].pr).toFixed(1) : '—'}</b><span>error rate, last 10</span></div>
+    <div class="tile"><b>${last.length ? avg(last, s => s[0].counts.blunder).toFixed(1) : '—'}</b><span>blunders per game</span></div>
+    <div class="tile"><b>${last.length ? fmtEq(avg(last, s => s[0].luck)) : '—'}</b><span>luck per game</span></div></div>`;
+  if (sums.length >= 2) {
+    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Checker play error rate ${avg(last, s => s[0].moveErr).toFixed(1)}, cube ${avg(last.filter(s => s[0].cubeN), s => s[0].cubeErr).toFixed(1)} over the last 10.` : ''}</p>`;
+  }
+  html += histList();
+  $('statsBody').innerHTML = html; bindHist();
+  if (sums.length >= 2) drawAcc(sums.map(s => s[0].accuracy));
+}
+function drawAcc(vals) {
+  const s = $('accSvg'), W2 = s.clientWidth || 340, H2 = s.clientHeight || 170, pad = 28;
+  const x = i => pad + (W2 - pad - 10) * (vals.length === 1 ? 0.5 : i / (vals.length - 1));
+  const y = v => 10 + (H2 - 30) * (1 - v / 100);
+  const ma = vals.map((v, i) => { const a = vals.slice(Math.max(0, i - 4), i + 1); return a.reduce((p, q) => p + q, 0) / a.length; });
+  let h = '';
+  for (const g of [25, 50, 75, 100]) h += `<line x1="${pad}" x2="${W2 - 6}" y1="${y(g)}" y2="${y(g)}" stroke="#2a3833"/><text x="${pad - 6}" y="${y(g) + 4}" text-anchor="end" font-size="11" fill="#9db0a7">${g}</text>`;
+  h += `<polyline points="${ma.map((v, i) => x(i) + ',' + y(v)).join(' ')}" fill="none" stroke="#f2c14e" stroke-width="2.5"/>`;
+  h += vals.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="#eef2ee"/>`).join('');
+  s.setAttribute('viewBox', `0 0 ${W2} ${H2}`); s.innerHTML = h;
+}
+function histList() {
+  if (!HIST.length) return '';
+  return `<h3>Game history</h3><div class="hlist">${HIST.slice().reverse().map(h => {
+    const r = h.result, sm = h.sum || (h.an && h.an.summary);
+    const d = new Date(h.date), ds = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const res = r ? `${esc(h.names[r.winner])} +${r.points}` : '—';
+    const acc = sm ? `${sm[0].accuracy} / ${sm[1].accuracy}` : 'not analyzed';
+    return `<button class="hrow" data-id="${h.id}"><span><b>${esc(h.names[0])} vs ${esc(h.names[1])}</b><small>${ds}${h.mode === 'ai' ? ' · ' + esc(h.level) : ''}</small></span><span class="hres">${res}<small>accuracy ${acc}</small></span></button>`;
+  }).join('')}</div>`;
+}
+function bindHist() { const l = $('statsBody').querySelector('.hlist'); if (l) l.onclick = e => { const t = e.target.closest('[data-id]'); if (t) { overlayOpen('stats', false); openReview(t.dataset.id); } }; }
+
+// ---------- persistence ----------
+const KEY = 'bg-v2';
+function save() {
+  if (ONLINE) return;
+  try {
+    const g = Object.assign({}, G, { undo: [], sel: null, dests: null });
+    if (G.phase === 'moving') { g.s = G.turnStart; g.played = []; }
+    localStorage.setItem(KEY, JSON.stringify({ settings, score, G: g }));
+  } catch (e) { }
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!d) { const old = JSON.parse(localStorage.getItem('bg-part1-v1') || 'null'); if (old) { settings = Object.assign(settings, old.settings || {}); score = old.score || [0, 0]; } return false; }
+    if (!d.G || !d.G.s) return false;
+    if (!d.G.rec) d.G.rec = [];
+    settings = Object.assign(settings, d.settings || {}); score = d.score || [0, 0]; G = d.G;
+    if (G.phase === 'moving') beginMoving(G.turn, G.dice[0], G.dice[1], G.diceCols);
+    vis = buildVis(G.s);
+    return true;
+  } catch (e) { return false; }
+}
+
+// ---------- themes: boards, checkers, dice, cube ----------
+const BOARDS = {
+  walnut: { name: 'Classic walnut', free: true, frame: ['#4f3424', '#2b1b11'], felt: ['#22523f', '#1b4434'], pa: '#d9c79f', pb: '#a54e33', bar: '#24170f', tray: '#1d130c', grain: '#7a5238', noise: .10 },
+  tournament: { name: 'Tournament', free: true, frame: ['#30343c', '#15181d'], felt: ['#1f506b', '#173e55'], pa: '#ece6d8', pb: '#b8352b', bar: '#111418', tray: '#0f1215', noise: .08 },
+  midnight: { name: 'Midnight', free: true, frame: ['#232a38', '#0e121a'], felt: ['#1e2636', '#171d2a'], pa: '#9fb3d6', pb: '#465674', bar: '#0b0e14', tray: '#0a0d12', noise: .05 },
+  marble: { name: 'Marble', frame: ['#efece7', '#bbb5ab'], felt: ['#f7f4ef', '#e9e4dc'], pa: '#3a3a40', pb: '#a8977c', bar: '#d6d0c6', tray: '#cfc8bd', veins: true, noise: .04, unlock: 'wins5', hint: 'Win 5 games against the computer' },
+  gold: { name: 'Gold leaf', frame: ['#e7c45a', '#7a5714'], felt: ['#191512', '#0e0b09'], pa: '#d9b443', pb: '#6e5620', bar: '#2a2116', tray: '#201910', shine: true, noise: .06, unlock: 'strong3', hint: 'Beat the Strong computer 3 times' },
+  neon: { name: 'Neon arcade', frame: ['#1a0b33', '#06020f'], felt: ['#0b0618', '#07030f'], pa: '#18e7ff', pb: '#ff2bd6', bar: '#05020b', tray: '#05020b', neon: true, unlock: 'games10', hint: 'Play 10 games' },
+  kitchen: { name: "Grandpa's kitchen table", frame: ['#c9a27a', '#8a6643'], felt: ['#f7efe2', '#efe3cf'], pa: '#f3d9a6', pb: '#2f6f3e', bar: '#a3794f', tray: '#9b7149', cloth: true, grain: '#e0bd92', unlock: 'loss5', hint: 'Lose 5 games (consolation prize)' },
+  casino: { name: 'High roller', frame: ['#6b1219', '#2b0508'], felt: ['#10603a', '#0a4527'], pa: '#f1e2b0', pb: '#151515', bar: '#3a080c', tray: '#2b0508', trim: '#d4af37', noise: .08, unlock: 'cube8', hint: 'Win a game with the cube at 8 or more' },
+};
+const CHECKERS = {
+  classic: { name: 'Ivory & onyx', free: true, kind: 'disc', s: [{ a: '#fffdf8', b: '#d3cbba', st: '#9e9787', ring: 'rgba(0,0,0,.10)' }, { a: '#5b5b65', b: '#16161a', st: '#050507', ring: 'rgba(255,255,255,.12)' }] },
+  ruby: { name: 'Pearl & ruby', free: true, kind: 'disc', s: [{ a: '#fffaf2', b: '#ddd3c4', st: '#a49a88', ring: 'rgba(0,0,0,.10)' }, { a: '#d8434c', b: '#6c1016', st: '#3a0609', ring: 'rgba(255,255,255,.16)' }] },
+  gold: { name: 'Solid gold', kind: 'disc', s: [{ a: '#fff2bd', b: '#c08f17', st: '#7d5a0b', ring: 'rgba(120,80,0,.35)' }, { a: '#4a4a52', b: '#0e0e12', st: '#c9a23a', ring: 'rgba(212,175,55,.55)' }], unlock: 'gammon', hint: 'Win a gammon' },
+  diamond: { name: 'Diamonds', kind: 'gem', s: [{ a: '#ffffff', b: '#a9dcff', st: '#6fa7cf' }, { a: '#5a6078', b: '#0b0d14', st: '#8a93b5' }], unlock: 'bg', hint: 'Win a backgammon' },
+  chips: { name: 'Poker chips', kind: 'chip', s: [{ a: '#e13b3b', b: '#a81f1f', st: '#6d0f0f' }, { a: '#2a2a2e', b: '#0d0d10', st: '#000' }], unlock: 'takewin', hint: 'Take a double and win the game' },
+  caps: { name: 'Bottle caps', kind: 'cap', s: [{ a: '#f2f2f2', b: '#9c9c9c', st: '#6c6c6c', dot: '#d23a2a' }, { a: '#46b866', b: '#1d5e2f', st: '#123d1e', dot: '#f2c94c' }], unlock: 'acc80', hint: 'Score 80+ accuracy in a game' },
+  ducks: { name: 'Rubber ducks', kind: 'duck', s: [{ a: '#ffe14a', b: '#f1b80c', st: '#b07f00' }, { a: '#5aa9ff', b: '#1f5fc2', st: '#123b7a' }], unlock: 'blunder3', hint: 'Make 3 blunders in one game' },
+};
+const DICE = {
+  classic: { name: 'Classic dice', free: true },
+  gold: { name: 'Gold dice', unlock: 'sixes3', hint: 'Roll double sixes 3 times in one game' },
+  fuzzy: { name: 'Fuzzy dice', unlock: 'badluck', hint: 'Win a game with luck under −0.5' },
+};
+const CUBES = {
+  classic: { name: 'Classic cube', free: true },
+  gold: { name: 'Gold cube', unlock: 'redouble', hint: 'Win a game after redoubling to 4' },
+};
+const SHOP = { board: BOARDS, checkers: CHECKERS, dice: DICE, cube: CUBES };
+
+// ---------- profile (on this device for now; moves to accounts later) ----------
+const PKEY = 'bg-profile-v1';
+let PROF = { name: 'Player', avatar: { a: 'fox' }, guest: { name: 'Guest', avatar: { a: 'owl' } }, equip: { board: 'walnut', checkers: 'classic', dice: 'classic', cube: 'classic' }, seen: [], sound: false };
+function loadProfile() { try { const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (p) PROF = Object.assign(PROF, p, { equip: Object.assign(PROF.equip, p.equip || {}) }); } catch (e) { } }
+function saveProfile() { try { localStorage.setItem(PKEY, JSON.stringify(PROF)); } catch (e) { toast('Couldn\'t save: storage full'); } }
+const curBoard = () => BOARDS[PROF.equip.board] || BOARDS.walnut;
+const curSet = () => CHECKERS[PROF.equip.checkers] || CHECKERS.classic;
+
+// ---------- drawing helpers ----------
+function seeded(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
+let NOISE_URL = '';
+function noiseURL() {
+  if (NOISE_URL) return NOISE_URL;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const x = c.getContext('2d'), d = x.createImageData(96, 96), r = seeded(7);
+    for (let i = 0; i < d.data.length; i += 4) { const v = r() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    x.putImageData(d, 0, 0); NOISE_URL = c.toDataURL('image/png');
+  } catch (e) { NOISE_URL = ''; }
+  return NOISE_URL;
+}
+function checkerDefs(setId, pfx) {
+  const S = CHECKERS[setId] || CHECKERS.classic;
+  return S.s.map((c, i) => `<radialGradient id="${pfx}${i}" cx="36%" cy="30%" r="75%"><stop offset="0" stop-color="${c.a}"/><stop offset="1" stop-color="${c.b}"/></radialGradient>`).join('');
+}
+function checkerShape(setId, side, pfx) {
+  const S = CHECKERS[setId] || CHECKERS.classic, c = S.s[side], g = `url(#${pfx}${side})`;
+  const shadow = `<ellipse cx="1.5" cy="3" rx="18.8" ry="18.4" fill="rgba(0,0,0,.38)"/>`;
+  const shine = `<path d="M-12 -8 A14 14 0 0 1 4 -14.5" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2.4" stroke-linecap="round"/>`;
+  switch (S.kind) {
+    case 'gem':
+      return shadow + `<circle r="18.6" fill="${g}" stroke="${c.st}" stroke-width="1.2"/><path d="M0 -18.6L9 -6L0 -2L-9 -6ZM-9 -6L-18 -2M9 -6L18 -2M-9 -6L-11 12M9 -6L11 12M0 -2L0 18.6M-11 12L0 -2L11 12" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1"/><circle r="18.6" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="2"/>`;
+    case 'chip': {
+      let h = shadow + `<circle r="18.6" fill="${g}" stroke="${c.st}" stroke-width="1.2"/>`;
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; h += `<rect x="-3" y="-18.6" width="6" height="5" fill="#f5f5f5" transform="rotate(${k * 45})"/>`; }
+      return h + `<circle r="11.5" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.4" stroke-dasharray="3 3"/><circle r="8" fill="rgba(255,255,255,.12)"/>`;
+    }
+    case 'cap': {
+      let pts = []; for (let k = 0; k < 42; k++) { const r = k % 2 ? 16.4 : 19; const a = k * Math.PI / 21; pts.push((r * Math.cos(a)).toFixed(2) + ',' + (r * Math.sin(a)).toFixed(2)); }
+      return shadow + `<polygon points="${pts.join(' ')}" fill="${g}" stroke="${c.st}" stroke-width="1"/><circle r="12.5" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1.5"/><circle r="6.5" fill="${c.dot}"/>` + shine;
+    }
+    case 'duck':
+      return `<ellipse cx="1.5" cy="12" rx="16" ry="5" fill="rgba(0,0,0,.35)"/><path d="M-15 4C-15 -2 -8 -2 -2 0C4 -1 12 -6 16 -1C19 3 15 13 3 14C-9 15 -15 11 -15 4Z" fill="${g}" stroke="${c.st}" stroke-width="1.2"/><circle cx="-6" cy="-7" r="8" fill="${g}" stroke="${c.st}" stroke-width="1.2"/><path d="M-14 -7L-20 -4.5L-14 -3.5Z" fill="#ff8a1f" stroke="#b35400" stroke-width=".8"/><circle cx="-8" cy="-9" r="1.6" fill="#111"/><path d="M2 3C6 1 9 3 10 6" fill="none" stroke="${c.st}" stroke-width="1.2" stroke-linecap="round"/>`;
+    default:
+      return shadow + `<circle r="18.6" fill="${g}" stroke="${c.st}" stroke-width="1.2"/><circle r="15.2" fill="none" stroke="rgba(0,0,0,.10)" stroke-width="1"/><circle r="12" fill="none" stroke="${c.ring}" stroke-width="1.6"/>` + shine;
+  }
+}
+// board base with theme
+function boardBaseThemed(T) {
+  T = T || curBoard();
+  let h = `<defs>${checkerDefs(PROF.equip.checkers, 'cg')}
+  <linearGradient id="felt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.felt[0]}"/><stop offset=".5" stop-color="${T.felt[1]}"/><stop offset="1" stop-color="${T.felt[0]}"/></linearGradient>
+  <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.frame[0]}"/><stop offset="1" stop-color="${T.frame[1]}"/></linearGradient>
+  <linearGradient id="ptsh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
+  ${T.cloth ? `<pattern id="cloth" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#f7efe2"/><rect width="12" height="12" fill="#d64545" opacity=".55"/><rect x="12" y="12" width="12" height="12" fill="#d64545" opacity=".55"/><rect x="12" width="12" height="12" fill="#d64545" opacity=".22"/><rect y="12" width="12" height="12" fill="#d64545" opacity=".22"/></pattern>` : ''}
+  ${T.noise && noiseURL() ? `<pattern id="noise" width="96" height="96" patternUnits="userSpaceOnUse"><image href="${noiseURL()}" width="96" height="96"/></pattern>` : ''}
+  </defs>`;
+  const fx = [M, M + 7 * C];
+  h += `<rect width="${W}" height="${H}" rx="14" fill="url(#wood)"/>`;
+  if (T.grain) { const r = seeded(3); for (let i = 0; i < 26; i++) { const y = r() * H, a = 3 + r() * 6; h += `<path d="M0 ${y.toFixed(1)}C${W * .3} ${(y + a).toFixed(1)} ${W * .6} ${(y - a).toFixed(1)} ${W} ${(y + a / 2).toFixed(1)}" fill="none" stroke="${T.grain}" stroke-opacity="${(.08 + r() * .12).toFixed(2)}" stroke-width="${(0.6 + r() * 1.6).toFixed(1)}"/>`; } }
+  if (T.veins) { const r = seeded(9); for (let i = 0; i < 9; i++) { let x = r() * W, y = r() * H, d = `M${x.toFixed(0)} ${y.toFixed(0)}`; for (let k = 0; k < 5; k++) { x += (r() - .3) * 90; y += (r() - .5) * 60; d += `L${x.toFixed(0)} ${y.toFixed(0)}`; } h += `<path d="${d}" fill="none" stroke="#8c867c" stroke-opacity=".35" stroke-width="${(0.5 + r()).toFixed(1)}"/>`; } }
+  if (T.shine) h += `<rect width="${W}" height="${H}" rx="14" fill="none" stroke="#fff3c4" stroke-opacity=".5" stroke-width="2"/>`;
+  for (const x of fx) {
+    h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="${T.cloth ? 'url(#cloth)' : 'url(#felt)'}"/>`;
+    if (T.noise && noiseURL()) h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="url(#noise)" opacity="${T.noise}"/>`;
+    h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>`;
+  }
+  h += `<rect x="${M + 6 * C + 3}" y="${M}" width="${C - 6}" height="${H - 2 * M}" rx="3" fill="${T.bar}"/>`;
+  h += `<rect x="${M + 13 * C + TG}" y="${M}" width="${C}" height="${H - 2 * M}" rx="6" fill="${T.tray}"/>`;
+  h += `<line x1="${M + 13 * C + TG + 6}" x2="${M + 14 * C + TG - 6}" y1="${H / 2}" y2="${H / 2}" stroke="rgba(255,255,255,.12)" stroke-width="2"/>`;
+  if (T.trim) h += `<rect x="${M - 3}" y="${M - 3}" width="${13 * C + 6}" height="${H - 2 * M + 6}" rx="4" fill="none" stroke="${T.trim}" stroke-width="2"/>`;
+  for (let k = 0; k < 24; k++) {
+    const cx = colX(ptCol(k)), top = k >= 12, L = HALF - 14, y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
+    const col = k % 2 === 0 ? T.pa : T.pb, d = `M${cx - C / 2 + 1.5} ${y0}L${cx + C / 2 - 1.5} ${y0}L${cx} ${y1}Z`;
+    if (T.neon) h += `<path d="${d}" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".35" stroke-width="5"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
+    else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
+  }
+  return h;
+}
+function cubeSVG(txt) {
+  const gold = PROF.equip.cube === 'gold';
+  return `<rect x="-17" y="-17" width="34" height="34" rx="6" fill="${gold ? '#e5bf4f' : '#f6f2e8'}" stroke="${gold ? '#7d5a0b' : '#8d8577'}"/><rect x="-14" y="-14" width="28" height="12" rx="4" fill="#fff" opacity=".25"/><text id="cubeTxt" y="7" text-anchor="middle" font-size="19" font-weight="800" fill="${gold ? '#3b2a05' : '#222'}" font-family="-apple-system,system-ui,sans-serif">${txt}</text>`;
+}
+function dieStyled(v, dark, style) {
+  style = style || PROF.equip.dice;
+  const P = { 1: [[14, 14]], 2: [[8, 8], [20, 20]], 3: [[8, 8], [14, 14], [20, 20]], 4: [[8, 8], [20, 8], [8, 20], [20, 20]], 5: [[8, 8], [20, 8], [14, 14], [8, 20], [20, 20]], 6: [[8, 8], [20, 8], [8, 14], [20, 14], [8, 20], [20, 20]] }[v];
+  let body, pip;
+  if (style === 'gold') { body = `<rect x="1" y="1" width="26" height="26" rx="6" fill="${dark ? '#8a6a1c' : '#f0cf5f'}" stroke="${dark ? '#4d3a09' : '#9b7413'}"/>`; pip = dark ? '#fff4cc' : '#3b2a05'; }
+  else if (style === 'fuzzy') { body = `<rect x="2" y="2" width="24" height="24" rx="8" fill="${dark ? '#6b3fa0' : '#ff8fc7'}" stroke="${dark ? '#c9a7f5' : '#ffd1ea'}" stroke-width="2.4" stroke-dasharray="1.2 1.6"/>`; pip = '#fff'; }
+  else { body = `<rect x="1" y="1" width="26" height="26" rx="6" fill="${dark ? '#2b2b31' : '#f6f2e8'}" stroke="${dark ? '#6a6a74' : '#b9b2a2'}"/>`; pip = dark ? '#f2f2f2' : '#1c1c1c'; }
+  return body + P.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${pip}"/>`).join('');
+}
+
+// ---------- avatars (original simple animal faces) ----------
+const AVATARS = {
+  fox: { bg: '#f6c69a', face: '#e8743b', ear: 'tri', muzzle: '#fff4e8', nose: '#2a1a12' },
+  bear: { bg: '#d8c3a5', face: '#8b5e3c', ear: 'round', muzzle: '#d9b48f', nose: '#2a1a12' },
+  cat: { bg: '#cfe3f2', face: '#9aa3ad', ear: 'tri', muzzle: '#eef1f4', nose: '#e7838f' },
+  owl: { bg: '#e2d4f2', face: '#8a6bb8', ear: 'tuft', muzzle: '#f3c94a', nose: '#f39c12', bigeyes: true },
+  frog: { bg: '#d6f0c8', face: '#5fb85a', ear: 'none', muzzle: '#9fdc8f', nose: '#2f6b2c', topeyes: true },
+  panda: { bg: '#e8eef0', face: '#ffffff', ear: 'round', earC: '#222', muzzle: '#f2f2f2', nose: '#222', patches: true },
+  lion: { bg: '#f7dc9d', face: '#e3a33b', ear: 'mane', muzzle: '#f7e2b8', nose: '#5a3313' },
+  rabbit: { bg: '#f7d6e3', face: '#f1eef0', ear: 'long', muzzle: '#ffffff', nose: '#e7838f' },
+  penguin: { bg: '#cfe6f5', face: '#22262e', ear: 'none', muzzle: '#ffffff', nose: '#f39c12', mask: true },
+  raccoon: { bg: '#dfe3e6', face: '#7c8189', ear: 'round', muzzle: '#eceff1', nose: '#222', bandit: true },
+  robot: { bg: '#d4dbe6', robot: true },
+};
+function avatarSVG(av, size) {
+  size = size || 40;
+  if (av && av.photo) return `<img class="avimg" src="${av.photo}" width="${size}" height="${size}" alt="">`;
+  const A = AVATARS[(av && av.a) || 'fox'] || AVATARS.fox;
+  let h = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="avsvg"><circle cx="32" cy="32" r="32" fill="${A.bg}"/>`;
+  if (A.robot) {
+    h += `<line x1="32" y1="8" x2="32" y2="16" stroke="#5c6778" stroke-width="3"/><circle cx="32" cy="8" r="3.5" fill="#f2c14e"/><rect x="14" y="16" width="36" height="32" rx="9" fill="#8794a8"/><rect x="19" y="23" width="26" height="14" rx="6" fill="#1d2433"/><circle cx="26" cy="30" r="3.2" fill="#5ee0ff"/><circle cx="38" cy="30" r="3.2" fill="#5ee0ff"/><rect x="24" y="41" width="16" height="3" rx="1.5" fill="#1d2433"/>`;
+    return h + '</svg>';
+  }
+  const ec = A.earC || A.face;
+  if (A.ear === 'tri') h += `<path d="M14 26L16 8L28 18Z" fill="${ec}"/><path d="M50 26L48 8L36 18Z" fill="${ec}"/>`;
+  if (A.ear === 'round') h += `<circle cx="17" cy="17" r="8" fill="${ec}"/><circle cx="47" cy="17" r="8" fill="${ec}"/>`;
+  if (A.ear === 'long') h += `<ellipse cx="23" cy="12" rx="5" ry="13" fill="${ec}"/><ellipse cx="41" cy="12" rx="5" ry="13" fill="${ec}"/><ellipse cx="23" cy="13" rx="2.2" ry="9" fill="#f4b6c8"/><ellipse cx="41" cy="13" rx="2.2" ry="9" fill="#f4b6c8"/>`;
+  if (A.ear === 'tuft') h += `<path d="M15 22L14 9L25 17Z" fill="${ec}"/><path d="M49 22L50 9L39 17Z" fill="${ec}"/>`;
+  if (A.ear === 'mane') h += `<circle cx="32" cy="34" r="25" fill="#b5651d"/>`;
+  h += `<ellipse cx="32" cy="35" rx="19" ry="18" fill="${A.face}"/>`;
+  if (A.mask) h += `<path d="M32 22C22 22 18 30 19 38C21 48 43 48 45 38C46 30 42 22 32 22Z" fill="#fff"/>`;
+  if (A.patches) h += `<ellipse cx="24.5" cy="32" rx="5.5" ry="6.5" fill="#222" transform="rotate(-20 24.5 32)"/><ellipse cx="39.5" cy="32" rx="5.5" ry="6.5" fill="#222" transform="rotate(20 39.5 32)"/>`;
+  if (A.bandit) h += `<rect x="15" y="27" width="34" height="9" rx="4.5" fill="#2a2d33"/>`;
+  if (A.bigeyes) h += `<circle cx="25" cy="31" r="7" fill="#fff"/><circle cx="39" cy="31" r="7" fill="#fff"/><circle cx="25" cy="31" r="3.4" fill="#222"/><circle cx="39" cy="31" r="3.4" fill="#222"/>`;
+  else if (A.topeyes) h += `<circle cx="23" cy="21" r="6" fill="${A.face}"/><circle cx="41" cy="21" r="6" fill="${A.face}"/><circle cx="23" cy="21" r="3.6" fill="#fff"/><circle cx="41" cy="21" r="3.6" fill="#fff"/><circle cx="23" cy="21" r="1.8" fill="#222"/><circle cx="41" cy="21" r="1.8" fill="#222"/>`;
+  else h += `<circle cx="25" cy="32" r="2.6" fill="${A.patches || A.bandit ? '#fff' : '#1d1d1d'}"/><circle cx="39" cy="32" r="2.6" fill="${A.patches || A.bandit ? '#fff' : '#1d1d1d'}"/>`;
+  if (A.ear !== 'tuft') h += `<ellipse cx="32" cy="42" rx="${A.topeyes ? 11 : 8}" ry="${A.topeyes ? 4 : 6}" fill="${A.muzzle}"/>`;
+  else h += `<path d="M29 37L35 37L32 43Z" fill="${A.nose}"/>`;
+  if (A.ear !== 'tuft') h += A.topeyes ? `<path d="M24 41Q32 46 40 41" fill="none" stroke="${A.nose}" stroke-width="2" stroke-linecap="round"/>` : `<ellipse cx="32" cy="39.5" rx="3" ry="2.2" fill="${A.nose}"/><path d="M28.5 44Q32 46.5 35.5 44" fill="none" stroke="${A.nose}" stroke-width="1.6" stroke-linecap="round"/>`;
+  return h + '</svg>';
+}
+function playerAvatar(p) {
+  if (ONLINE) return p === 0 ? PROF.avatar : (ONLINE.opp.avatar || { a: 'owl' });
+  if (settings.mode === 'ai') return p === 0 ? PROF.avatar : { a: 'robot' };
+  return p === 0 ? PROF.avatar : PROF.guest.avatar;
+}
+
+// ---------- sounds (synthesized; off by default) ----------
+let AC = null;
+function audio() { if (!PROF.sound) return null; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; } catch (e) { return null; } }
+function noiseHit(t, dur, freq, gain, q) {
+  const a = AC, len = Math.max(1, Math.floor(a.sampleRate * dur)), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const s = a.createBufferSource(); s.buffer = buf;
+  const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1.2;
+  const g = a.createGain(); g.gain.value = gain;
+  s.connect(f); f.connect(g); g.connect(a.destination); s.start(t);
+}
+function tone(t, freq, dur, gain, type) {
+  const a = AC, o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 0.6, t + dur);
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur);
+}
+const SFX = {
+  move() { if (!audio()) return; const t = AC.currentTime + 0.18; noiseHit(t, 0.05, 2600, 0.5, 2); tone(t, 520, 0.06, 0.08, 'triangle'); },
+  hit() { if (!audio()) return; const t = AC.currentTime + 0.18; tone(t, 150, 0.22, 0.5); noiseHit(t, 0.09, 900, 0.7, 0.8); },
+  roll() { if (!audio()) return; const t = AC.currentTime; for (let i = 0; i < 6; i++) noiseHit(t + i * 0.045 + Math.random() * 0.02, 0.035, 3200 + Math.random() * 1500, 0.35, 3); },
+  cube() { if (!audio()) return; const t = AC.currentTime; tone(t, 660, 0.25, 0.15, 'triangle'); tone(t + 0.12, 880, 0.3, 0.13, 'triangle'); },
+  win() { if (!audio()) return; const t = AC.currentTime; [523, 659, 784, 1046].forEach((f, i) => tone(t + i * 0.11, f, 0.35, 0.12, 'triangle')); },
+};
+function buzz(ms) { try { if (PROF.sound && navigator.vibrate) navigator.vibrate(ms); } catch (e) { } }
+
+// ---------- unlocks ----------
+function unlockedKeys() {
+  const ai = HIST.filter(h => h.mode === 'ai' && h.result);
+  const won = ai.filter(h => h.result.winner === 0);
+  const got = new Set();
+  if (won.length >= 5) got.add('wins5');
+  if (won.filter(h => h.level === 'strong').length >= 3) got.add('strong3');
+  if (HIST.filter(h => h.result).length >= 10) got.add('games10');
+  if (ai.filter(h => h.result.winner === 1).length >= 5) got.add('loss5');
+  for (const h of won) {
+    const r = h.result, rec = h.rec || [];
+    if ((h.cube || 1) >= 8) got.add('cube8');
+    if (r.type === 2) got.add('gammon');
+    if (r.type === 3) { got.add('bg'); got.add('gammon'); }
+    if (rec.some(e => e.t === 'take' && e.p === 0)) got.add('takewin');
+    if (rec.some(e => e.t === 'double' && e.p === 0 && e.cube.v >= 2)) got.add('redouble');
+    const s = h.sum || (h.an && h.an.summary);
+    if (s && s[0].luck < -0.5) got.add('badluck');
+  }
+  for (const h of ai) {
+    const s = h.sum || (h.an && h.an.summary);
+    if (s && s[0].decisions >= 8 && s[0].accuracy >= 80) got.add('acc80');
+    if (s && s[0].counts.blunder >= 3) got.add('blunder3');
+    if ((h.rec || []).filter(e => e.t === 'turn' && e.p === 0 && e.dice[0] === 6 && e.dice[1] === 6).length >= 3) got.add('sixes3');
+  }
+  return got;
+}
+function owns(cat, id) { const it = SHOP[cat][id]; return !!it && (it.free || unlockedKeys().has(it.unlock)); }
+function checkUnlocks() {
+  const got = unlockedKeys(), fresh = [];
+  for (const cat in SHOP) for (const id in SHOP[cat]) { const it = SHOP[cat][id]; if (it.unlock && got.has(it.unlock) && !PROF.seen.includes(cat + ':' + id)) { PROF.seen.push(cat + ':' + id); fresh.push(it.name); } }
+  if (fresh.length) { saveProfile(); setTimeout(() => toast(`Unlocked: ${fresh.join(', ')}!`), 900); SFX.win(); }
+}
+
+// ---------- shop ----------
+let shopTab = 'board';
+function itemThumb(cat, id) {
+  if (cat === 'board') {
+    const T = BOARDS[id], save = PROF.equip.board;
+    PROF.equip.board = id; let b = boardBaseThemed(T); PROF.equip.board = save;
+    const n = ++staticBoardN;
+    b = b.replace(/id="(\w+)"/g, `id="$1_${id}_${n}"`).replace(/url\(#(\w+)\)/g, `url(#$1_${id}_${n})`);
+    return `<svg viewBox="${M + 7 * C - 6} 0 ${6 * C + 12} ${H / 2 + 20}" class="thumb">${b}</svg>`;
+  }
+  if (cat === 'checkers') { const q = 'tc_' + id + '_' + (++staticBoardN); return `<svg viewBox="-44 -24 88 48" class="thumb"><defs>${checkerDefs(id, q)}</defs><g transform="translate(-21,0)">${checkerShape(id, 0, q)}</g><g transform="translate(21,0)">${checkerShape(id, 1, q)}</g></svg>`; }
+  if (cat === 'dice') return `<svg viewBox="-2 -2 64 32" class="thumb"><g>${dieStyled(5, false, id)}</g><g transform="translate(32,0)">${dieStyled(3, true, id)}</g></svg>`;
+  const save = PROF.equip.cube; PROF.equip.cube = id; const c = cubeSVG(64); PROF.equip.cube = save;
+  return `<svg viewBox="-30 -24 60 48" class="thumb">${c.replace('id="cubeTxt"', '')}</svg>`;
+}
+function openShop(tab) {
+  if (tab) shopTab = tab;
+  overlayOpen('shop', true);
+  const cats = [['board', 'Boards'], ['checkers', 'Checkers'], ['dice', 'Dice'], ['cube', 'Cube']];
+  const items = SHOP[shopTab];
+  $('shopBody').innerHTML = `<div class="seg" id="shopTabs">${cats.map(([k, l]) => `<button data-v="${k}" class="${k === shopTab ? 'on' : ''}">${l}</button>`).join('')}</div>
+   <div class="shopGrid">${Object.keys(items).map(id => {
+    const it = items[id], own = owns(shopTab, id), eq = PROF.equip[shopTab] === id;
+    return `<div class="sitem${own ? '' : ' locked'}">${itemThumb(shopTab, id)}<div class="sname2">${esc(it.name)}</div>
+      ${eq ? `<div class="stag">Equipped</div>` : own ? `<button class="b small" data-equip="${id}">Equip</button>` : `<div class="lockline"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="7" width="10" height="8" rx="2" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> ${esc(it.hint)}</div><button class="b small premium" data-buy="${id}">Unlock $4,999.99/mo</button>`}</div>`;
+  }).join('')}</div><p class="snote">Locked items unlock by playing. The store is a joke: nothing here can actually be bought.</p>`;
+  $('shopTabs').onclick = e => { const v = e.target.dataset.v; if (v) openShop(v); };
+  $('shopBody').querySelector('.shopGrid').onclick = e => {
+    const eqb = e.target.closest('[data-equip]'), buy = e.target.closest('[data-buy]');
+    if (eqb) { PROF.equip[shopTab] = eqb.dataset.equip; saveProfile(); applyTheme(); openShop(); toast('Equipped'); }
+    if (buy) paywall(shopTab, buy.dataset.buy);
+  };
+}
+let pwTimer = null;
+async function paywall(cat, id) {
+  const it = SHOP[cat][id];
+  let secs = 59;
+  const body = `<div class="pw"><div class="pwBadge">PREMIUM ELITE PRO MAX</div>${itemThumb(cat, id)}
+    <div class="pwPrice">$4,999<span>.99/month</span></div>
+    <div class="pwOld">Was $5,000.00. You save $0.01!</div>
+    <div class="pwTimer">Limited-time offer ends in <b id="pwT">0:59</b></div>
+    <ul class="pwList"><li>Exclusive ${esc(it.name.toLowerCase())}</li><li>Bragging rights (non-transferable)</li><li>Does not improve your dice</li></ul>
+    <p class="pwFine">Not a real store. Nothing can be bought here and no payment details are ever asked for. Billed every month forever, retroactively. Offer void where prohibited, which is everywhere. Prices may increase after each blunder. Or just ${esc(it.hint.charAt(0).toLowerCase() + it.hint.slice(1))} to unlock it for free.</p></div>`;
+  clearInterval(pwTimer);
+  setTimeout(() => { pwTimer = setInterval(() => { secs = secs > 1 ? secs - 1 : 59; const el = $('pwT'); if (el) el.textContent = '0:' + String(secs).padStart(2, '0'); else clearInterval(pwTimer); }, 1000); }, 50);
+  const v = await modal(`Unlock ${it.name}`, body, [{ label: 'Pay with dignity', v: 'dig' }, { label: 'Buy now', v: 'buy', cls: 'primary' }]);
+  clearInterval(pwTimer);
+  if (v === 'buy') {
+    modal('Processing…', `<div class="pwSpin"></div><p style="text-align:center">Contacting your bank…</p>`, []);
+    await sleep(1600);
+    await modal('Card declined', `<p><b>Try being better at backgammon.</b></p><p class="mnote">To unlock ${esc(it.name)}: ${esc(it.hint.toLowerCase())}.</p>`, [{ label: 'Fine', v: 1, cls: 'primary' }]);
+  } else if (v === 'dig') {
+    await modal('Payment failed', `<p><b>Insufficient dignity.</b> Your balance was used up on that last take.</p><p class="mnote">To unlock ${esc(it.name)}: ${esc(it.hint.toLowerCase())}.</p>`, [{ label: 'Fair', v: 1, cls: 'primary' }]);
+  }
+}
+function applyTheme() {
+  buildBoard();
+  for (const k in curPos) delete curPos[k];
+  layoutAll(false); render();
+}
+
+// ---------- home & menus ----------
+function profileLine() {
+  const ai = HIST.filter(h => h.mode === 'ai' && h.result);
+  const w = ai.filter(h => h.result.winner === 0).length;
+  const sums = ai.map(h => h.sum || (h.an && h.an.summary)).filter(Boolean).slice(-10);
+  const acc = sums.length ? Math.round(sums.reduce((a, s) => a + s[0].accuracy, 0) / sums.length) : null;
+  return ai.length ? `${w}–${ai.length - w} vs computer${acc !== null ? ` · accuracy ${acc}` : ''}` : 'No games yet';
+}
+function gameInProgress() { if (ONLINE) return ONLINE.game.status === 'active'; return G && G.phase !== 'over' && (G.rec.length > 0 || G.phase === 'moving'); }
+function openHome() {
+  const lv = settings.level;
+  $('homeBody').innerHTML = `
+    <div class="hero"><div class="heroBoard">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div></div>
+    <button class="profCard" id="hProfile">${avatarSVG(PROF.avatar, 56)}<span><b>${esc(PROF.name)}</b><small>${esc(profileLine())}</small></span><span class="edit">Edit</span></button>
+    ${gameInProgress() ? `<button class="b primary big" id="hContinue">Continue game<small>${settings.mode === 'ai' ? 'vs Computer' : 'Pass &amp; play'} · ${score[0]}–${score[1]}</small></button>` : ''}
+    <div class="card">
+      <div class="cardHead">${avatarSVG({ a: 'robot' }, 34)}<b>Play the computer</b></div>
+      <div class="seg" id="hLevel"><button data-v="easy" class="${lv === 'easy' ? 'on' : ''}">Easy</button><button data-v="normal" class="${lv === 'normal' ? 'on' : ''}">Normal</button><button data-v="strong" class="${lv === 'strong' ? 'on' : ''}">Strong</button></div>
+      <label class="toggle"><input type="checkbox" id="hCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach mode (hints and mistake warnings)</label>
+      <button class="b ${gameInProgress() ? '' : 'primary'} big" id="hPlayAI">New game vs computer</button>
+    </div>
+    <div class="card">
+      <div class="cardHead">${avatarSVG(PROF.guest.avatar, 34)}<b>Pass &amp; play</b></div>
+      <p class="mnote">Two players, one phone. You play White.</p>
+      <button class="b big" id="hPlayPP">New game with a friend</button>
+    </div>
+    <div class="tilesRow"><button class="tileBtn" id="hShop"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 8h16l-1.4 11.2a2 2 0 0 1-2 1.8H7.4a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8V6.5a3.5 3.5 0 0 1 7 0V8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Shop</button>
+      <button class="tileBtn" id="hStats"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Stats</button>
+      <button class="tileBtn" id="hSettings"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Settings</button></div>
+    ${onlineCardHTML()}
+    <div class="soon"><span>Coming next</span><b>Tournaments</b><b>Push notifications</b></div>`;
+  overlayOpen('home', true);
+  $('hProfile').onclick = () => openProfile(false);
+  bindOnlineCard();
+  if (ME && MYPROF && !ONLINE) findActiveGame().then(g => { if (g && $('friendsList') && !$('oResume2')) { const b = document.createElement('button'); b.className = 'b primary big'; b.id = 'oResume2'; b.textContent = 'Resume your online match'; b.onclick = () => openOnlineGame(g.id); $('friendsList').before(b); } });
+  if ($('hContinue')) $('hContinue').onclick = () => overlayOpen('home', false);
+  if (ONLINE && $('hContinue')) $('hContinue').innerHTML = `Back to your match<small>vs ${esc(ONLINE.opp.display_name)} · ${score[0]}–${score[1]}</small>`;
+  $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); openHome(); };
+  $('hCoach').onchange = e => { settings.coach = e.target.checked; save(); };
+  $('hPlayAI').onclick = async () => { if (!ONLINE && gameInProgress() && !await confirmLeave()) return; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; newGame(); overlayOpen('home', false); };
+  $('hPlayPP').onclick = async () => { if (gameInProgress() && !await confirmLeave()) return; openProfile(true); };
+  $('hShop').onclick = () => openShop();
+  $('hStats').onclick = () => openStats();
+  $('hSettings').onclick = () => openSettings();
+}
+async function confirmLeave() {
+  return (await modal('Start a new game?', '<p>The game in progress will be abandoned and won\'t count.</p>', [{ label: 'Keep playing', v: false }, { label: 'New game', v: true, cls: 'primary' }]));
+}
+// profile editor; forGuest=true sets up Black for pass & play and then starts the game
+function openProfile(forGuest) {
+  const P = forGuest ? PROF.guest : PROF;
+  let av = Object.assign({}, P.avatar);
+  const grid = () => Object.keys(AVATARS).filter(k => k !== 'robot').map(k => `<button class="avPick${!av.photo && av.a === k ? ' on' : ''}" data-a="${k}" aria-label="${k}">${avatarSVG({ a: k }, 48)}</button>`).join('');
+  $('pTitle').textContent = forGuest ? 'Who\'s playing Black?' : 'Your profile';
+  $('pBody').innerHTML = `<div class="pTop"><div id="pPrev">${avatarSVG(av, 72)}</div><input id="pName" maxlength="20" value="${esc(P.name)}" aria-label="Name" autocomplete="nickname"></div>
+    <div class="avGrid" id="pGrid">${grid()}</div>
+    <label class="b upload">Upload a photo<input type="file" accept="image/*" id="pFile" hidden></label>`;
+  $('pBtns').innerHTML = `<button class="b" id="pCancel">Cancel</button><button class="b primary" id="pSave">${forGuest ? 'Start game' : 'Save'}</button>`;
+  overlayOpen('profileWrap', true);
+  const refresh = () => { $('pPrev').innerHTML = avatarSVG(av, 72); $('pGrid').innerHTML = grid(); };
+  $('pGrid').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { av = { a: b.dataset.a }; refresh(); } };
+  $('pFile').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), s = Math.min(img.width, img.height); x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128); av = { photo: c.toDataURL('image/jpeg', 0.8) }; URL.revokeObjectURL(url); refresh(); };
+    img.onerror = () => toast('Couldn\'t read that image');
+    img.src = url;
+  };
+  $('pCancel').onclick = () => overlayOpen('profileWrap', false);
+  $('pSave').onclick = () => {
+    P.name = ($('pName').value || '').trim().slice(0, 20) || (forGuest ? 'Guest' : 'Player');
+    P.avatar = av; saveProfile(); overlayOpen('profileWrap', false);
+    if (forGuest) { if (settings.mode !== 'pp') score = [0, 0]; settings.mode = 'pp'; newGame(); overlayOpen('home', false); }
+    else openHome();
+    render();
+  };
+}
+function openMenu() {
+  $('menuBody').innerHTML = `<button class="mItem" data-m="resume">Resume game</button>${ONLINE && ONLINE.game.status === 'active' ? '<button class="mItem" data-m="resign">Resign</button>' : ''}<button class="mItem" data-m="home">Home</button><button class="mItem" data-m="new">New game</button><button class="mItem" data-m="shop">Shop</button><button class="mItem" data-m="settings">Settings</button>`;
+  overlayOpen('menuWrap', true);
+  $('menuBody').onclick = async e => {
+    const m = e.target.dataset.m; if (!m) return;
+    overlayOpen('menuWrap', false);
+    if (m === 'home') openHome();
+    if (m === 'resign') resignOnline();
+    if (m === 'new') { if (!gameInProgress() || await confirmLeave()) newGame(); }
+    if (m === 'shop') openShop();
+    if (m === 'settings') openSettings();
+  };
+}
+function openSettings() {
+  const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  $('setBody').innerHTML = `
+    <div class="row"><label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}</div>
+    <div class="row"><label class="t">Coach (vs computer only)</label>${seg('sCoach', [['false', 'Off'], ['true', 'On']], !!settings.coach)}</div>
+    <div class="row"><label class="t">Sound and vibration</label>${seg('sSound', [['false', 'Off'], ['true', 'On']], !!PROF.sound)}</div>
+    <div class="row"><button class="b" id="sLook">Board, checkers &amp; dice</button></div>
+    <div class="row"><button class="b" id="sReset">Reset score (${score[0]}–${score[1]})</button></div>
+    <div class="note">${esc(Eng.ready ? 'Analysis engine: ready (GNU Backgammon neural nets, GPL).' : Eng.failed ? 'Analysis engine: could not load here. Easy computer and play still work; reviews and the coach need the engine.' : 'Analysis engine: loading…')}</div>
+    <div class="note">Dice come from your browser's cryptographic random generator (crypto.getRandomValues) with rejection sampling: every face is equally likely and nothing adjusts the rolls. Scoring: single 1, gammon 2, backgammon 3, times the cube.</div>`;
+  overlayOpen('setWrap', true);
+  $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); openSettings(); } };
+  $('sCoach').onclick = e => { const v = e.target.dataset.v; if (v) { settings.coach = v === 'true'; save(); render(); openSettings(); } };
+  $('sSound').onclick = e => { const v = e.target.dataset.v; if (v) { PROF.sound = v === 'true'; saveProfile(); if (PROF.sound) SFX.cube(); openSettings(); } };
+  $('sLook').onclick = () => { overlayOpen('setWrap', false); openShop('board'); };
+  $('sReset').onclick = () => { score = [0, 0]; save(); render(); openSettings(); };
+}
+
+// ---------- result card ----------
+function renderOnlineResult(el) {
+  const L = ONLINE.L, nm = names(), w = L.matchWinner, h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
+  const rc = ONLINE.ratingChange, v = ONLINE.verify;
+  el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
+    <div class="rTitle">${w === 0 ? 'You win!' : esc(nm[1]) + ' wins'}</div>
+    <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}${L.lastGame && L.lastGame.type === 'resign' ? ' · resigned' : ''}</div>
+    <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
+    <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
+    <div class="rAcc">${v ? (v.ok ? `Dice verified ✓ (${v.rolls} rolls checked against the revealed seed)` : 'Dice check failed: tell Joe') : ''}</div>
+    <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : ''}</div>
+    <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
+    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
+  el.classList.add('open');
+  el.onclick = e => {
+    const a = e.target.closest('[data-r]'); if (!a) return;
+    const k = a.dataset.r;
+    if (k === 'review') openReview(G.gid);
+    if (k === 'again') onlineRematch();
+    if (k === 'home') { leaveOnline(); openHome(); }
+    if (k === 'board') { G.resultHidden = true; renderResult(); renderControls(); }
+  };
+}
+
+function renderResult() {
+  const el = $('result');
+  if (!G || G.phase !== 'over' || G.resultHidden) { el.classList.remove('open'); return; }
+  if (ONLINE && G.result && G.result.match) { renderOnlineResult(el); return; }
+  const r = G.result, nm = names(), h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
+  const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped the cube` : ['', 'Single game', 'Gammon', 'Backgammon'][r.type] + (G.cube > 1 ? ` · cube ${G.cube}` : '');
+  const youWon = settings.mode === 'ai' && r.winner === 0;
+  el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(r.winner), 64)}</div>
+    <div class="rTitle">${settings.mode === 'ai' ? (youWon ? 'You win!' : 'Computer wins') : esc(nm[r.winner]) + ' wins!'}</div>
+    <div class="rSub">+${r.points} point${r.points > 1 ? 's' : ''} · ${esc(how)}</div>
+    <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${score[0]}</span><span class="dash">–</span><span>${score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
+    <div class="rAcc">${sm ? `Accuracy: <b>${sm[0].accuracy}</b> ${esc(settings.mode === 'ai' ? 'you' : nm[0])} · <b>${sm[1].accuracy}</b> ${esc(settings.mode === 'ai' ? 'computer' : nm[1])}` : (h && analyzing.has(h.id)) || (h && !Eng.ready && !Eng.failed) ? 'Analyzing the game…' : ''}</div>
+    <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
+    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
+  el.classList.add('open');
+  el.onclick = e => {
+    const a = e.target.closest('[data-r]'); if (!a) return;
+    const v = a.dataset.r;
+    if (v === 'review') openReview(G.gid);
+    if (v === 'again') newGame();
+    if (v === 'home') openHome();
+    if (v === 'board') { G.resultHidden = true; renderResult(); renderControls(); }
+  };
+}
+
+// ---------- boot ----------
+{
+  loadProfile();
+  buildBoard();
+  $('board').addEventListener('click', e => { const t = e.target.closest('[data-loc]'); if (t) onBoardTap(t.dataset.loc); });
+  loadHistory();
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => overlayOpen(b.dataset.close, false));
+  $('controls').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+    const a = b.dataset.act;
+    if (a === 'roll') doRoll();
+    else if (a === 'undo') undo();
+    else if (a === 'done') onDone();
+    else if (a === 'hint') coachHint();
+    else if (a === 'coachCube') coachCube();
+    else if (a === 'coachTake') coachTake();
+    else if (a === 'review') openReview(lastHistoryId());
+    else if (a === 'results') { G.resultHidden = false; render(); }
+    else if (a === 'double') offerDouble(G.turn);
+    else if (a === 'take') takeDouble();
+    else if (a === 'drop') dropDouble();
+    else if (a === 'new') newGame();
+  });
+  $('menuBtn').onclick = () => openMenu();
+  document.querySelectorAll('.sheetW').forEach(w => w.addEventListener('click', e => { if (e.target === w) w.classList.remove('open'); }));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'z' && (e.metaKey || e.ctrlKey)) undo();
+  });
+  if (load()) {
+    layoutAll(false); render();
+    if (isAI(G.turn) && (G.phase === 'preroll' || G.phase === 'moving')) aiTurn();
+    if (G.phase === 'offer' && isAI(1 - G.offerFrom)) aiRespond();
+  } else newGame();
+  openHome();
+  initEngine();
+  initOnline().catch(e => console.warn('online unavailable', e));
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => { });
+}
