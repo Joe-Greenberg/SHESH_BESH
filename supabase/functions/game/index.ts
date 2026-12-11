@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { fairDice, newMatchState, startGame, act, ratingDelta, GameError } from './logic.js';
+import { fairDice, sha256Hex, newMatchState, startGame, act, ratingDelta, GameError } from './logic.js';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -19,6 +19,8 @@ Deno.serve(async (req) => {
     if (error || !user) throw new HttpError(401, 'Not signed in');
     const body = await req.json();
     if (body.action === 'accept') return json(await accept(user.id, body));
+    if (body.action === 'post_seat') return json(await postSeat(user.id, body));
+    if (body.action === 'take_seat') return json(await takeSeat(user.id, body));
     return json(await play(user.id, body));
   } catch (e) {
     if (e instanceof GameError) return json({ error: e.message }, 400);
@@ -35,6 +37,21 @@ function eventRows(gameId: string, st: any, events: any[]) {
   return events.map(e => ({ game_id: gameId, seq: ++st.seq, type: e.type, player: e.player ?? null, payload: e.payload ?? null }));
 }
 
+async function createGame(white: string, black: string, matchTo: number, rated: boolean, clock: boolean, seedHash: string, serverSeed: string, seeds: string[]) {
+  const gameId = crypto.randomUUID();
+  const st: any = newMatchState(matchTo);
+  const events: any[] = [];
+  await startGame(st, { roll: () => fairDice(serverSeed, gameId, seeds, st.rollN++), events });
+  const rows = eventRows(gameId, st, events);
+  const { data: game, error } = await admin.from('games').insert({
+    id: gameId, white, black, match_to: matchTo, rated, clock, state: st, version: 1, seed_hash: seedHash, client_seeds: seeds,
+  }).select(PUBLIC_COLS).single();
+  if (error) throw error;
+  await admin.from('game_secrets').insert({ game_id: gameId, server_seed: serverSeed });
+  if (rows.length) await admin.from('game_events').insert(rows);
+  return game;
+}
+
 async function accept(uid: string, body: any) {
   if (!validSeed(body.seed)) throw new HttpError(400, 'Invalid seed');
   const { data: ch } = await admin.from('challenges').update({ status: 'accepted' })
@@ -42,21 +59,55 @@ async function accept(uid: string, body: any) {
     .select().maybeSingle();
   if (!ch) throw new HttpError(409, 'This challenge is no longer available');
   const { data: sec } = await admin.from('challenge_secrets').select('server_seed').eq('challenge_id', ch.id).single();
-  const gameId = crypto.randomUUID();
-  const seeds = [ch.from_seed, body.seed];
-  const st: any = newMatchState(ch.match_to);
-  const events: any[] = [];
-  await startGame(st, { roll: () => fairDice(sec!.server_seed, gameId, seeds, st.rollN++), events });
-  const rows = eventRows(gameId, st, events);
-  const { data: game, error } = await admin.from('games').insert({
-    id: gameId, white: ch.from_user, black: ch.to_user, match_to: ch.match_to, rated: ch.rated, clock: ch.clock,
-    state: st, version: 1, seed_hash: ch.seed_hash, client_seeds: seeds,
-  }).select(PUBLIC_COLS).single();
-  if (error) throw error;
-  await admin.from('game_secrets').insert({ game_id: gameId, server_seed: sec!.server_seed });
-  if (rows.length) await admin.from('game_events').insert(rows);
-  await admin.from('challenges').update({ game_id: gameId }).eq('id', ch.id);
+  const game = await createGame(ch.from_user, ch.to_user, ch.match_to, ch.rated, ch.clock, ch.seed_hash, sec!.server_seed, [ch.from_seed, body.seed]);
+  await admin.from('challenges').update({ game_id: game.id }).eq('id', ch.id);
+  await admin.from('open_seats').update({ status: 'cancelled' }).in('user_id', [ch.from_user, ch.to_user]).eq('status', 'open');
   return { game };
+}
+
+const LENGTHS = [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 21, 25];
+async function gameFromSeat(seat: any, uid: string, seed: string) {
+  const { data: sec } = await admin.from('seat_secrets').select('server_seed').eq('seat_id', seat.id).single();
+  const game = await createGame(seat.user_id, uid, seat.match_to, seat.rated, false, seat.seed_hash, sec!.server_seed, [seat.from_seed, seed]);
+  await admin.from('open_seats').update({ game_id: game.id }).eq('id', seat.id);
+  await admin.from('open_seats').update({ status: 'cancelled' }).eq('user_id', uid).eq('status', 'open');
+  await admin.from('challenges').update({ status: 'cancelled' }).in('from_user', [uid, seat.user_id]).eq('status', 'pending');
+  return game;
+}
+async function isMember(uid: string) {
+  const { data } = await admin.from('profiles').select('id').eq('id', uid).maybeSingle();
+  return !!data;
+}
+
+// post an open game to the lobby, or quick match: join the closest-rated waiting player, else wait
+async function postSeat(uid: string, body: any) {
+  if (!validSeed(body.seed)) throw new HttpError(400, 'Invalid seed');
+  if (!LENGTHS.includes(body.match_to)) throw new HttpError(400, 'Invalid match length');
+  if (!await isMember(uid)) throw new HttpError(403, 'Not a member');
+  const kind = body.kind === 'quick' ? 'quick' : 'open';
+  const rated = body.rated !== false;
+  if (kind === 'quick') {
+    const { data: seat } = await admin.rpc('claim_quick', { p_user: uid, p_match: body.match_to });
+    if (seat && seat.id) return { game: await gameFromSeat(seat, uid, body.seed) };
+  }
+  await admin.from('open_seats').update({ status: 'cancelled' }).eq('user_id', uid).eq('status', 'open');
+  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const minutes = kind === 'quick' ? 3 : 15;
+  const { data: seat, error } = await admin.from('open_seats').insert({
+    user_id: uid, kind, match_to: body.match_to, rated, seed_hash: await sha256Hex(secret), from_seed: body.seed,
+    expires_at: new Date(Date.now() + minutes * 60000).toISOString(),
+  }).select().single();
+  if (error) throw error;
+  await admin.from('seat_secrets').insert({ seat_id: seat.id, server_seed: secret });
+  return { seat };
+}
+
+async function takeSeat(uid: string, body: any) {
+  if (!validSeed(body.seed)) throw new HttpError(400, 'Invalid seed');
+  if (!await isMember(uid)) throw new HttpError(403, 'Not a member');
+  const { data: seat } = await admin.rpc('claim_seat', { p_seat: body.seat_id, p_user: uid });
+  if (!seat || !seat.id) throw new HttpError(409, 'Someone else took that game, or it expired');
+  return { game: await gameFromSeat(seat, uid, body.seed) };
 }
 
 async function play(uid: string, body: any) {

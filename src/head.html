@@ -276,6 +276,37 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 .authInner .card{width:100%;display:flex;flex-direction:column;gap:6px}
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
+
+/* community */
+#lPane{display:flex;flex-direction:column;gap:14px}#lPane>*{flex-shrink:0}
+.sect>.b{width:100%;max-width:none;margin-top:10px;height:48px}
+.b.primary.small,.b.small{font-size:14px;height:38px}
+.ltabs{margin-bottom:2px}.ltabs .cnt{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;padding:0 5px;margin-left:4px}
+.st{color:var(--muted)}.st.on{color:#4ade80}.st.play{color:var(--gold)}
+.fav.duo{display:flex}.fav.duo>*:last-child{margin-left:-10px}
+.pad{padding:12px 2px}.center{text-align:center}
+.tin.search{margin:0}
+.h2h{margin:12px 0 4px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:14px}
+.fhead small{display:block}
+button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid rgba(240,195,90,.35);border-radius:999px;padding:6px 12px;font:700 15px inherit}
+.frow .fname{cursor:pointer}
+#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:12;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(20,27,25,.96);border:1px solid rgba(240,195,90,.4);box-shadow:0 16px 40px rgba(0,0,0,.6);transform:translateY(-140%);transition:transform .3s;max-width:540px;margin:0 auto}
+#banner.show{transform:none}.bnText{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;min-width:0}.bnText svg,.bnText img{border-radius:50%;flex:none}
+.bnX{background:none;border:0;color:var(--muted);font-size:16px;width:32px;height:32px}
+.statusRow{position:relative;display:flex;align-items:center;justify-content:center;min-height:40px}
+.statusRow #status{flex:1}
+.chatBtn{position:absolute;left:0;top:50%;transform:translateY(-50%);width:40px;height:40px}
+.chatBtn i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
+#chatBubble{position:absolute;left:46px;bottom:100%;max-width:70%;background:#f2f4f1;color:#111;padding:8px 12px;border-radius:14px 14px 14px 4px;font-size:14px;opacity:0;transform:translateY(6px);transition:.25s;pointer-events:none;z-index:4}
+#chatBubble.show{opacity:1;transform:none}
+.chatC{max-height:75vh;display:flex;flex-direction:column}
+.chatHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.chatHead .iconBtn{width:36px;height:36px}
+#chatList{flex:1;min-height:120px;max-height:40vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px 2px}
+.msg{align-self:flex-start;max-width:80%;background:rgba(255,255,255,.07);padding:8px 12px;border-radius:14px 14px 14px 4px;font-size:15px;word-break:break-word}
+.msg.me{align-self:flex-end;background:linear-gradient(180deg,#f7d57a,#e5b24a);color:var(--goldInk);border-radius:14px 14px 4px 14px}
+.msg small{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+.chatQuick{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chatQuick .b{flex:none}
+.chatIn{display:flex;gap:8px;align-items:center}.chatIn .tin{margin:0;flex:1}.chatIn .b{height:50px;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -290,13 +321,17 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
     <div class="dicebox" id="dicebox" aria-live="polite"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div>
   </header>
   <main><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
-  <div id="status"></div>
+  <div class="statusRow"><button class="icon chatBtn" id="chatBtn" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18.5 3.5 21l.6-4A8 8 0 1 1 7.5 19.5Z"/></svg><i id="chatBadge" hidden></i></button><div id="status"></div><div id="chatBubble"></div></div>
   <div id="controls"></div>
 </div>
 <div class="overlay screen" id="home"><div class="ovBody" id="homeBody"></div></div>
 <div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
 <div class="overlay screen" id="profile"><div class="ovBody" id="profileBody"></div></div>
 <nav id="tabbar" aria-label="Main"></nav>
+<div class="sheetW" id="chatWrap"><div class="sheetC chatC"><div class="chatHead"><b>Chat</b><button class="iconBtn" data-close="chatWrap" aria-label="Close chat">✕</button></div>
+  <div id="chatList"></div><div class="chatQuick" id="chatQuick"></div>
+  <div class="chatIn" id="chatIn"><input id="chatInput" class="tin" maxlength="200" placeholder="Message" autocomplete="off"><button class="b primary small" id="chatSend">Send</button></div>
+  <p class="mnote center" id="chatNote" hidden>You're watching. Only the players can chat.</p></div></div>
 <div class="overlay screen" id="shop"><div class="ovBody" id="shopBody"></div></div>
 <div class="overlay auth" id="authWrap"><div class="authInner"><div class="authLogo" id="authLogo"></div><h1>Shesh Besh</h1><p class="authTag">Backgammon with your friends</p><div class="card" id="authBody"></div><button class="rLink" id="authOffline">Play offline without an account</button></div></div>
 <div class="sheetW" id="menuWrap"><div class="sheetC"><h2>Menu</h2><div id="menuBody"></div></div></div>

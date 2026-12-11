@@ -11,8 +11,8 @@ let score = [0, 0];
 let G = null, vis = null, token = 0, aiTok = null;
 const curPos = {};
 
-function names() { return ONLINE ? ['You', ONLINE.opp.display_name] : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
-function isAI(p) { return (settings.mode === 'ai' || !!ONLINE) && p === 1; }
+function names() { return ONLINE ? (ONLINE.spectator ? [ONLINE.white.display_name, ONLINE.opp.display_name] : ['You', ONLINE.opp.display_name]) : settings.mode === 'ai' ? ['You', 'Computer'] : [PROF.name, PROF.guest.name]; }
+function isAI(p) { return (ONLINE && ONLINE.spectator) || ((settings.mode === 'ai' || !!ONLINE) && p === 1); }
 function canDouble(p) { if (ONLINE && ONLINE.L && (ONLINE.L.crawford || ONLINE.L.matchTo === 1)) return false; return (G.cubeOwner === -1 || G.cubeOwner === p) && G.cube < 64; }
 function need() { return G.required - G.played.length; }
 
@@ -47,6 +47,21 @@ function buildVis(s) {
   for (let k = 0; k < s.off[0]; k++) loc.O0.push(a++);
   for (let k = 0; k < s.off[1]; k++) loc.O1.push(b++);
   return loc;
+}
+// rebuild the checker map for a new position while keeping every checker that didn't move where it is
+function reconcileVis(old, s) {
+  if (!old) return buildVis(s);
+  const want = {}; for (let i = 0; i < 24; i++) want[i] = [s.pts[i] > 0 ? 0 : 1, Math.abs(s.pts[i])];
+  want.B0 = [0, s.bar[0]]; want.B1 = [1, s.bar[1]]; want.O0 = [0, s.off[0]]; want.O1 = [1, s.off[1]];
+  const out = {}, pool = [[], []];
+  for (const k in want) {
+    const [c, n] = want[k], cur = (old[k] || []).filter(id => (id >= 15 ? 1 : 0) === c || n === 0);
+    out[k] = cur.slice(0, n);
+    for (const id of (old[k] || [])) if (!out[k].includes(id)) pool[id >= 15 ? 1 : 0].push(id);
+  }
+  for (const k in want) { const [c, n] = want[k]; while (out[k].length < n && pool[c].length) out[k].push(pool[c].shift()); }
+  let ok = true; for (const k in want) if (out[k].length !== want[k][1]) ok = false;
+  return ok ? out : buildVis(s);
 }
 function cloneVis(v) { const o = {}; for (const k in v) o[k] = v[k].slice(); return o; }
 function visMove(p, m) {
@@ -133,7 +148,7 @@ function rollAnim() { SFX.roll(); const b = $('dicebox'); b.classList.remove('ro
 function renderHeader() {
   const nm = names();
   for (const p of [0, 1]) {
-    $('nm' + p).textContent = (settings.mode === 'ai' || ONLINE) && p === 0 ? PROF.name : nm[p];
+    $('nm' + p).textContent = (settings.mode === 'ai' || (ONLINE && !ONLINE.spectator)) && p === 0 ? PROF.name : nm[p];
     $('av' + p).innerHTML = avatarSVG(playerAvatar(p), 30) + `<i class="side ${p ? 'cb' : 'cw'}"></i>`;
     $('sc' + p).textContent = score[p];
     $('pip' + p).textContent = pipCount(G.s, p) + ' pips';
@@ -227,7 +242,7 @@ function renderControls() {
       break;
     }
   }
-  if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
+  if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
   $('status').innerHTML = st;
   $('controls').innerHTML = h;
 }
@@ -1054,7 +1069,7 @@ function avatarSVG(av, size) {
   return h + '</svg>';
 }
 function playerAvatar(p) {
-  if (ONLINE) return p === 0 ? PROF.avatar : (ONLINE.opp.avatar || { a: 'owl' });
+  if (ONLINE) return p === 0 ? (ONLINE.spectator ? ONLINE.white.avatar : PROF.avatar) : (ONLINE.opp.avatar || { a: 'owl' });
   if (settings.mode === 'ai') return p === 0 ? PROF.avatar : { a: 'robot' };
   return p === 0 ? PROF.avatar : PROF.guest.avatar;
 }
@@ -1223,6 +1238,15 @@ function openProfile(forGuest) {
 function renderOnlineResult(el) {
   const L = ONLINE.L, nm = names(), w = L.matchWinner, h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
   const rc = ONLINE.ratingChange, v = ONLINE.verify;
+  if (ONLINE.spectator) {
+    el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div><div class="rTitle">${esc(nm[w])} wins</div>
+      <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}</div>
+      <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
+      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button></div>`;
+    el.classList.add('open');
+    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
+    return;
+  }
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
     <div class="rTitle">${w === 0 ? 'You win!' : esc(nm[1]) + ' wins'}</div>
     <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}${L.lastGame && L.lastGame.type === 'resign' ? ' · resigned' : ''}</div>
@@ -1352,37 +1376,6 @@ function renderHome() {
   $('hPlayPP').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; openProfile(true); };
 }
 
-// ----- lobby -----
-let lobbyTimer = null;
-function renderLobby() {
-  const body = $('lobbyBody');
-  const head = `<div class="screenHead"><h2>Play online</h2>${MYPROF ? `<span class="myrate">${Math.round(MYPROF.rating)}</span>` : ''}</div>`;
-  if (!onlineAvailable()) { body.innerHTML = head + `<div class="card"><p>Online play works in the installed app at your game's web address.</p></div>`; return; }
-  if (!ME) { body.innerHTML = head + `<div class="card center"><p>Invite only. Sign in with your email to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`; $('oSignIn').onclick = openSignIn; return; }
-  if (!MYPROF) { body.innerHTML = head + `<div class="card center"><p>You're signed in. Enter your invite code to finish joining.</p><button class="b primary big" id="oJoin">Finish joining</button></div>`; $('oJoin').onclick = openJoin; return; }
-  body.innerHTML = head + `
-    <div id="lActive"></div>
-    <div class="sect"><h3>Friends</h3><div class="card flush"><div id="friendsList">${friendsHTML()}</div></div></div>
-    <div class="row3"><button class="b" id="oAdd">Add friend</button><button class="b" id="oInvite">Invite link</button><button class="b" id="oRank">Rankings</button></div>`;
-  bindOnlineCard();
-  clearTimeout(lobbyTimer);
-  lobbyTimer = setTimeout(loadActiveMatches, 0);
-}
-async function loadActiveMatches() {
-  if (!SB || !ME || !MYPROF || CUR !== 'lobby') return;
-  const { data } = await SB.from('games').select('id,white,black,match_to,state,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(5);
-  const el = $('lActive'); if (!el || !data || !data.length) return;
-  const rows = [];
-  for (const g of data) {
-    const me = g.white === ME.id ? 0 : 1, opp = await getProfile(me === 0 ? g.black : g.white);
-    const st = g.state, sc = me === 0 ? st.score : [st.score[1], st.score[0]];
-    const myTurn = (st.phase === 'offer' ? 1 - st.offerFrom : st.turn) === me;
-    rows.push(`<button class="frow" data-game="${g.id}"><span class="fav">${avatarSVG(opp && opp.avatar, 40)}</span><span class="fname"><b>vs ${esc(opp ? opp.display_name : 'Friend')}</b><small>${g.match_to ? `Match to ${g.match_to}` : 'One game'} · ${sc[0]}–${sc[1]}</small></span><span class="fgo ${myTurn ? '' : 'dim'}">${myTurn ? 'Your turn' : 'Their turn'}</span></button>`);
-  }
-  el.innerHTML = `<div class="sect"><h3>Your matches</h3><div class="card flush">${rows.join('')}</div></div>`;
-  el.onclick = e => { const t = e.target.closest('[data-game]'); if (t) openOnlineGame(t.dataset.game); };
-}
-
 // ----- profile & settings (under your avatar) -----
 function renderProfileScreen() {
   let av = Object.assign({}, PROF.avatar), gridOpen = false;
@@ -1408,6 +1401,12 @@ function renderProfileScreen() {
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
       <button class="listBtn" id="sReset"><span>Reset score vs computer (${score[0]}–${score[1]})</span></button>
     </div></div>
+    ${MYPROF ? `<div class="sect"><h3>Online</h3><div class="card">
+      <label class="toggle"><input type="checkbox" id="sPrivate" ${MYPROF.private ? 'checked' : ''}><span></span>Private profile</label>
+      <p class="mnote">Hidden from the player list and search. Only friends can challenge or watch you. People can still add you with your exact username or your link.</p>
+      <label class="toggle"><input type="checkbox" id="sAlerts" ${MYPROF.match_alerts ? 'checked' : ''}><span></span>Game alerts</label>
+      <p class="mnote">Pop up when someone posts an open game while you're in the app. Off by default.</p>
+    </div></div>` : ''}
     <div class="sect"><h3>Account</h3><div class="card">
       ${ME ? `<p class="mnote">Signed in as ${esc(ME.email || '')}</p><button class="listBtn danger" id="sOut"><span>Sign out</span></button>` : onlineAvailable() ? `<button class="listBtn" id="sIn"><span>Sign in to play online</span>${icon('chev', 18)}</button>` : `<p class="mnote">Online accounts work in the installed app.</p>`}
     </div></div>
@@ -1446,13 +1445,21 @@ function renderProfileScreen() {
   $('sLook').onclick = () => openShop('board');
   $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
   if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
-  if ($('sIn')) $('sIn').onclick = openSignIn;
+  if ($('sIn')) $('sIn').onclick = () => openSignIn();
+  const setOnline = async (col, val, el) => {
+    const { error } = await SB.from('profiles').update({ [col]: val }).eq('id', ME.id);
+    if (error) { el.checked = !val; toast('Couldn\'t save. Try again.'); return; }
+    MYPROF[col] = val; toast('Saved');
+  };
+  if ($('sPrivate')) $('sPrivate').onchange = e => setOnline('private', e.target.checked, e.target);
+  if ($('sAlerts')) $('sAlerts').onchange = e => setOnline('match_alerts', e.target.checked, e.target);
 }
 
 // ----- in-game menu -----
 function openMenu() {
   const items = [['resume', 'Resume game']];
-  if (ONLINE && ONLINE.game.status === 'active') items.push(['resign', 'Resign']);
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') items.push(['resign', 'Resign']);
+  if (ONLINE && ONLINE.spectator) items.push(['stopwatch', 'Stop watching']);
   items.push(['home', 'Main menu']);
   if (ONLINE) items.push(['lobby', 'Lobby']); else items.push(['new', 'New game']);
   items.push(['settings', 'Settings']);
@@ -1464,6 +1471,7 @@ function openMenu() {
     if (m === 'home') go('home');
     if (m === 'lobby') go('lobby');
     if (m === 'resign') resignOnline();
+    if (m === 'stopwatch') { leaveOnline(); go('lobby'); }
     if (m === 'new') { if (!gameInProgress() || await confirmLeave()) newGame(); }
     if (m === 'settings') go('profile');
   };
@@ -1493,6 +1501,7 @@ function openMenu() {
     else if (a === 'new') newGame();
   });
   $('menuBtn').onclick = () => openMenu();
+  bindChat();
   document.querySelectorAll('.sheetW').forEach(w => w.addEventListener('click', e => { if (e.target === w) w.classList.remove('open'); }));
   document.addEventListener('keydown', e => {
     if (e.key === 'z' && (e.metaKey || e.ctrlKey)) undo();

@@ -11,8 +11,9 @@ const randSeed = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => 
 async function initOnline() {
   if (!onlineAvailable()) return;
   SB = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-  const inv = new URLSearchParams(location.search).get('invite');
-  if (inv) { try { localStorage.setItem('bg-invite', inv); } catch (e) { } history.replaceState(null, '', location.pathname); }
+  const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add');
+  try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
+  if (inv || add) history.replaceState(null, '', location.pathname + location.hash);
   const { data } = await SB.auth.getSession();
   SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') { setTimeout(openNewPassword, 0); return; } if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
   let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
@@ -134,8 +135,12 @@ async function startNet() {
   teardownNet();
   await loadFriends();
   NET.presence = SB.channel('online', { config: { presence: { key: ME.id } } });
-  NET.presence.on('presence', { event: 'sync' }, () => { NET.online = new Set(Object.keys(NET.presence.presenceState())); refreshFriendsUI(); })
-    .subscribe(async s => { if (s === 'SUBSCRIBED') await NET.presence.track({ at: Date.now() }); });
+  NET.presence.on('presence', { event: 'sync' }, () => {
+    const st = NET.presence.presenceState();
+    NET.online = new Set(Object.keys(st)); NET.presMeta = {};
+    for (const k in st) NET.presMeta[k] = st[k][st[k].length - 1] || {};
+    refreshFriendsUI();
+  }).subscribe(s => { if (s === 'SUBSCRIBED') trackPresence(); });
   NET.frSub = SB.channel('fr-' + ME.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends().then(refreshFriendsUI))
     .subscribe();
@@ -145,14 +150,16 @@ async function startNet() {
     .subscribe();
   const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (pend && pend[0]) onChallenge(pend[0], 'in');
+  startCommunity(); loadGames();
 }
 function teardownNet() {
+  stopCommunity();
   for (const k of ['presence', 'frSub', 'chSub', 'gameSub']) if (NET[k] && SB) { SB.removeChannel(NET[k]); NET[k] = null; }
 }
 async function loadFriends() {
   const { data: fr } = await SB.from('friendships').select('*');
   const ids = (fr || []).map(f => f.a === ME.id ? f.b : f.a);
-  const { data: ps } = ids.length ? await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses').in('id', ids) : { data: [] };
+  const { data: ps } = ids.length ? await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private').in('id', ids) : { data: [] };
   for (const p of ps || []) NET.profiles[p.id] = p;
   NET.friends = (fr || []).filter(f => f.status === 'accepted').map(f => NET.profiles[f.a === ME.id ? f.b : f.a]).filter(Boolean);
   NET.pending = (fr || []).filter(f => f.status === 'pending' && f.requested_by !== ME.id).map(f => NET.profiles[f.requested_by]).filter(Boolean);
@@ -160,50 +167,14 @@ async function loadFriends() {
 }
 async function getProfile(id) {
   if (NET.profiles[id]) return NET.profiles[id];
-  const { data } = await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses').eq('id', id).maybeSingle();
+  const { data } = await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private').eq('id', id).maybeSingle();
   if (data) NET.profiles[id] = data;
   return data;
 }
-function refreshFriendsUI() { if ($('friendsList')) $('friendsList').innerHTML = friendsHTML(); renderTabbar(CUR); if (CUR === 'home') renderHome(); }
+function refreshFriendsUI() { renderTabbar(CUR); if (CUR === 'home') renderHome(); if (CUR === 'lobby' && !(NET.tab === 'players' && document.activeElement === $('dirQ'))) renderLobby(); }
 
-// ----- home card -----
-function onlineCardHTML() {
-  if (!onlineAvailable()) return `<div class="card"><div class="cardHead"><b>Play friends online</b></div><p class="mnote">Online play works in the installed app at your game's web address.</p></div>`;
-  if (!ME) return `<div class="card"><div class="cardHead"><b>Play friends online</b></div><p class="mnote">Invite-only. Sign in with your email to play your friends live.</p><button class="b primary big" id="oSignIn">Sign in</button></div>`;
-  if (!MYPROF) return `<div class="card"><div class="cardHead"><b>Play friends online</b></div><button class="b primary big" id="oJoin">Finish joining</button></div>`;
-  return `<div class="card"><div class="cardHead"><b>Friends</b><span class="myrate">@${esc(MYPROF.username)} · ${Math.round(MYPROF.rating)}</span></div>
-    ${ONLINE && ONLINE.game.status === 'active' ? `<button class="b primary big" id="oResume">Back to your match vs ${esc(ONLINE.opp.display_name)}</button>` : ''}
-    <div id="friendsList">${friendsHTML()}</div>
-    <div class="row2"><button class="b" id="oAdd">Add friend</button><button class="b" id="oInvite">Invite link</button></div>
-    <div class="row2"><button class="b" id="oRank">Rankings</button><button class="b" id="oOut">Sign out</button></div></div>`;
-}
-function friendsHTML() {
-  const on = id => NET.online.has(id);
-  let h = '';
-  for (const p of NET.pending) h += `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)} wants to be friends</small></span><button class="b small" data-facc="${p.id}">Accept</button><button class="b small ghost" data-fdec="${p.id}">✕</button></div>`;
-  const list = NET.friends.slice().sort((a, b) => on(b.id) - on(a.id) || a.display_name.localeCompare(b.display_name));
-  if (!list.length && !NET.pending.length) h += `<p class="mnote">No friends yet. Send your invite link, or add someone by username.</p>`;
-  for (const p of list) h += `<button class="frow" data-friend="${p.id}"><span class="fav">${avatarSVG(p.avatar, 36)}<i class="dot ${on(p.id) ? 'on' : ''}"></i></span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)} · ${Math.round(p.rating)}${on(p.id) ? ' · online' : ''}</small></span><span class="fgo">Challenge</span></button>`;
-  for (const p of NET.sent || []) h += `<div class="frow dim"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>request sent</small></span></div>`;
-  return h;
-}
-function bindOnlineCard() {
-  const b = id => $(id);
-  if (b('oSignIn')) b('oSignIn').onclick = openSignIn;
-  if (b('oJoin')) b('oJoin').onclick = openJoin;
-  if (b('oResume')) b('oResume').onclick = () => go('game');
-  if (b('oOut')) b('oOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) await SB.auth.signOut(); };
-  if (b('oAdd')) b('oAdd').onclick = addFriend;
-  if (b('oInvite')) b('oInvite').onclick = shareInvite;
-  if (b('oRank')) b('oRank').onclick = openRankings;
-  const fl = b('friendsList');
-  if (fl) fl.onclick = async e => {
-    const acc = e.target.closest('[data-facc]'), dec = e.target.closest('[data-fdec]'), fr = e.target.closest('[data-friend]');
-    if (acc) { await SB.rpc('friend_respond', { p_user: acc.dataset.facc, p_accept: true }); await loadFriends(); refreshFriendsUI(); }
-    else if (dec) { await SB.rpc('friend_respond', { p_user: dec.dataset.fdec, p_accept: false }); await loadFriends(); refreshFriendsUI(); }
-    else if (fr) openFriend(fr.dataset.friend);
-  };
-}
+function friendsHTML() { return ''; }
+function bindOnlineCard() { }
 async function addFriend() {
   $('pTitle').textContent = 'Add a friend';
   $('pBody').innerHTML = `<p class="mnote">Enter their username. They'll get a friend request.</p><input id="fUser" class="tin" autocapitalize="off" placeholder="username"><p class="mnote" id="fErr"></p>`;
@@ -218,31 +189,6 @@ async function addFriend() {
     await loadFriends(); refreshFriendsUI();
   };
 }
-async function shareInvite() {
-  const { data: code, error } = await SB.rpc('create_invite');
-  if (error) { toast(error.message); return; }
-  const link = `${location.origin}${location.pathname}?invite=${code}`;
-  const v = await modal('Invite a friend', `<p>Send this link. When they join, you're automatically friends. It works for up to 5 people and expires in 14 days.</p><div class="linkbox">${esc(link)}</div><p class="mnote">Invite code: <b>${esc(code)}</b></p>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
-  if (v === 1) {
-    try { if (navigator.share) await navigator.share({ title: 'Join me for backgammon', text: 'Play backgammon with me', url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { }
-  }
-}
-async function openFriend(id) {
-  const p = NET.profiles[id]; if (!p) return;
-  const v = await modal(p.display_name, `<div class="fhead">${avatarSVG(p.avatar, 64)}<div><b>@${esc(p.username)}</b><small>Rating ${Math.round(p.rating)} · ${p.wins}W ${p.losses}L${NET.online.has(id) ? ' · online now' : ''}</small></div></div>`,
-    [{ label: 'Remove', v: 'remove' }, { label: 'Challenge', v: 'ch', cls: 'primary' }]);
-  if (v === 'ch') challengeSetup(p);
-  if (v === 'remove' && await modal('Remove friend?', `<p>Remove ${esc(p.display_name)} from your friends?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) {
-    await SB.rpc('friend_remove', { p_user: id }); await loadFriends(); refreshFriendsUI();
-  }
-}
-async function openRankings() {
-  const ids = [ME.id, ...NET.friends.map(f => f.id)];
-  const { data } = await SB.from('profiles').select('id,display_name,username,avatar,rating,rated_games,wins,losses').in('id', ids).order('rating', { ascending: false });
-  const rows = (data || []).map((p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 32)}<span class="fname"><b>${esc(p.display_name)}</b><small>${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small></span><b>${Math.round(p.rating)}</b></div>`).join('');
-  await modal('Rankings', `<div class="rklist">${rows}</div><p class="mnote">Everyone starts at 1500. Only rated games against friends count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
-}
-
 // ----- challenges -----
 let lastChallenge = null;
 function challengeSetup(p) {
@@ -265,17 +211,29 @@ function challengeSetup(p) {
 async function sendChallenge(p, len, rated) {
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
-  if (error) { toast(error.message.replace(/^.*?:\s/, '')); return; }
-  NET.outgoing = id;
-  const v = await modal('Challenge sent', `<div class="fhead">${avatarSVG(p.avatar, 56)}<div><b>Waiting for ${esc(p.display_name)}…</b><small>${len ? `Match to ${len}` : 'One game'}${rated ? ' · rated' : ''}. Expires in 2 minutes.</small></div></div><div class="pwSpin"></div>`, [{ label: 'Cancel challenge', v: 'cancel' }]);
-  if (v === 'cancel' && NET.outgoing === id) { NET.outgoing = null; await SB.rpc('respond_challenge', { p_id: id, p_action: 'cancel' }); }
+  if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
+  NET.outgoing = id; NET.outgoingTo = p;
+  clearInterval(NET.chPoll);
+  NET.chPoll = setInterval(async () => {
+    if (NET.outgoing !== id) { clearInterval(NET.chPoll); return; }
+    const { data } = await SB.from('challenges').select('*').eq('id', id).maybeSingle();
+    if (data) onChallenge(data, 'out');
+    if (data && data.status === 'pending' && new Date(data.expires_at) < new Date()) onChallenge({ ...data, status: 'expired' }, 'out');
+  }, 3000);
+  const v = await modal('Challenge sent', `<div class="fhead">${avatarSVG(p.avatar, 56)}<div><b>Waiting for ${esc(p.display_name)}…</b><small>${lenTxt(len)}${rated ? ' · rated' : ''}. Expires in 2 minutes.</small></div></div><div class="pwSpin"></div>`, [{ label: 'Cancel challenge', v: 'cancel' }]);
+  if (v === 'cancel' && NET.outgoing === id) { NET.outgoing = null; clearInterval(NET.chPoll); await SB.rpc('respond_challenge', { p_id: id, p_action: 'cancel' }); }
 }
 async function onChallenge(c, dir) {
   if (!c) return;
   if (dir === 'out') {
     if (c.id !== NET.outgoing) return;
-    if (c.status === 'accepted' && c.game_id) { NET.outgoing = null; $('modalWrap').classList.remove('open'); await openOnlineGame(c.game_id); }
-    else if (c.status === 'declined') { NET.outgoing = null; $('modalWrap').classList.remove('open'); toast('Challenge declined'); }
+    const p = NET.outgoingTo, nm = esc(p ? p.display_name : 'Your opponent');
+    if (c.status === 'accepted' && c.game_id) { NET.outgoing = null; clearInterval(NET.chPoll); $('modalWrap').classList.remove('open'); await openOnlineGame(c.game_id); }
+    else if (c.status === 'declined' || c.status === 'expired' || c.status === 'cancelled') {
+      NET.outgoing = null; clearInterval(NET.chPoll); $('modalWrap').classList.remove('open'); buzz(30);
+      const msg = c.status === 'declined' ? `${nm} declined your challenge.` : c.status === 'expired' ? `${nm} didn't answer in time.` : `${nm} can't play right now.`;
+      modal(c.status === 'declined' ? 'Challenge declined' : 'No answer', `<div class="fhead">${avatarSVG(p && p.avatar, 56)}<div><b>${msg}</b></div></div>`, [{ label: 'OK', v: 1, cls: 'primary' }]);
+    }
     return;
   }
   if (c.status !== 'pending' || new Date(c.expires_at) < new Date()) { if (NET.incoming === c.id) { NET.incoming = null; $('modalWrap').classList.remove('open'); } return; }
@@ -283,7 +241,7 @@ async function onChallenge(c, dir) {
   NET.incoming = c.id;
   const p = await getProfile(c.from_user);
   SFX.cube(); buzz(60);
-  const v = await modal('Challenge!', `<div class="fhead">${avatarSVG(p && p.avatar, 64)}<div><b>${esc(p ? p.display_name : 'A friend')} challenges you</b><small>${c.match_to ? `Match to ${c.match_to}` : 'One game'}${c.rated ? ' · rated' : ' · casual'}</small></div></div>`,
+  const v = await modal('Challenge!', `<div class="fhead">${avatarSVG(p && p.avatar, 64)}<div><b>${esc(p ? p.display_name : 'A friend')} challenges you</b><small>${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'}</small></div></div>`,
     [{ label: 'Decline', v: 'no' }, { label: 'Accept', v: 'yes', cls: 'primary' }]);
   if (NET.incoming !== c.id) return;
   NET.incoming = null;
@@ -310,31 +268,38 @@ function localView(game, me) {
   }
   return L;
 }
-async function openOnlineGame(gameId, game) {
+async function openOnlineGame(gameId, game, spectator) {
   if (!game) { const r = await SB.from('games').select('*').eq('id', gameId).single(); game = r.data; }
   if (!game) { toast('Couldn\'t load the game'); return; }
-  const me = game.white === ME.id ? 0 : 1;
-  const opp = await getProfile(me === 0 ? game.black : game.white);
+  const isPlayer = game.white === ME.id || game.black === ME.id;
+  spectator = !!spectator || !isPlayer;
+  const me = spectator ? 0 : game.white === ME.id ? 0 : 1;
+  const W = await getProfile(game.white), B = await getProfile(game.black);
+  const opp = spectator ? B : me === 0 ? B : W;
+  if (!opp || (spectator && !W)) { toast('Couldn\'t load the players'); return; }
   token++;
   settings.mode = 'online';
-  ONLINE = { game, me, opp, version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
+  if (NET.gameSub) SB.removeChannel(NET.gameSub);
+  ONLINE = { game, me, opp, white: W, spectator, version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
   G = { s: newState(), phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
   applyServer(game, false);
   overlayOpen('review', false); go('game');
-  if (NET.gameSub) SB.removeChannel(NET.gameSub);
   NET.gameSub = SB.channel('g-' + game.id)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` }, e => { if (ONLINE && e.new.id === ONLINE.game.id && e.new.version > ONLINE.version) applyServer(e.new, true); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_messages', filter: `game_id=eq.${game.id}` }, e => chatIncoming(e.new))
     .subscribe();
-  toast(`${me === 0 ? 'You' : opp.display_name} ${ONLINE.game.state.turn === me ? 'go' : 'goes'} first`);
+  chatInit(); trackPresence();
+  if (spectator) toast(`Watching ${W.display_name} vs ${B.display_name}`);
+  else toast(`${me === game.state.turn ? 'You go' : opp.display_name + ' goes'} first`);
 }
 async function applyServer(game, animate) {
   const L = localView(game, ONLINE.me), prevVersion = ONLINE.version;
   ONLINE.game = game; ONLINE.version = game.version; ONLINE.L = L;
   // animate the opponent's checker moves from where they started
-  if (animate && L.last && L.last.type === 'moves' && L.last.p === 1 && L.last.from && L.last.moves) {
-    G.s = cloneS(L.last.from); vis = buildVis(G.s); layoutAll(false);
-    G.turn = 1; G.phase = 'moving'; G.dice = L.last.dice; G.diceCols = [1, 1]; G.required = 0; render();
-    for (const m of L.last.moves) { const c = singleMoves(G.s, 1, m.die).find(x => x.from === m.from && x.to === m.to); if (!c) break; visMove(1, c); applyMove(G.s, 1, c); layoutAll(true); await sleep(420); if (!ONLINE || ONLINE.version !== game.version) return; }
+  if (animate && L.last && L.last.type === 'moves' && (L.last.p === 1 || ONLINE.spectator) && L.last.from && L.last.moves) {
+    G.s = cloneS(L.last.from); vis = reconcileVis(vis, G.s); layoutAll(true); await sleep(200);
+    const ap = L.last.p; G.turn = ap; G.phase = 'moving'; G.dice = L.last.dice; G.diceCols = [ap, ap]; G.required = 0; render();
+    for (const m of L.last.moves) { const c = singleMoves(G.s, ap, m.die).find(x => x.from === m.from && x.to === m.to); if (!c) break; visMove(ap, c); applyMove(G.s, ap, c); layoutAll(true); await sleep(420); if (!ONLINE || ONLINE.version !== game.version) return; }
     await sleep(250);
   }
   if (L.lastGame && L.lastGame.gameNo !== ONLINE.seenGameNo && ONLINE.seenGameNo !== 0) gameFinishedToast(L.lastGame, L);
@@ -347,23 +312,23 @@ async function applyServer(game, animate) {
   if (L.phase === 'moving') {
     G.phase = 'moving'; G.turnStart = cloneS(L.turnStart || G.s);
     const ts = turnSetup(G.s, G.turn, G.dice[0], G.dice[1]); G.remaining = ts.rem; G.required = ts.req;
-    if (G.turn === 0) autoSelectBar();
-    if (prevVersion !== game.version && G.turn === 0) { rollAnim(); }
+    if (G.turn === 0 && !ONLINE.spectator) autoSelectBar();
+    if (prevVersion !== game.version && (G.turn === 0 || ONLINE.spectator)) { rollAnim(); }
   } else if (L.phase === 'matchover') {
     G.phase = 'over';
     const lg = L.lastGame || { winner: L.matchWinner, points: 0, type: 1 };
     G.result = { winner: L.matchWinner, points: lg.points, type: lg.type, match: true };
   } else G.phase = L.phase;
-  vis = buildVis(G.s); layoutAll(!animate);
+  vis = reconcileVis(vis, G.s); layoutAll(true);
   render();
-  if (L.phase === 'offer' && L.offerFrom === 1) { SFX.cube(); buzz(40); }
-  syncOnlineHistory();
+  if (L.phase === 'offer' && L.offerFrom === 1 && !ONLINE.spectator) { SFX.cube(); buzz(40); }
+  if (!ONLINE.spectator) syncOnlineHistory();
   if (L.phase === 'matchover') { finishOnlineMatch(); }
 }
 function gameFinishedToast(lg, L) {
   const nm = names();
-  toast(`${nm[lg.winner]} ${lg.winner === 0 ? 'win' : 'wins'} game ${lg.gameNo} (+${lg.points}). ${L.score[0]}–${L.score[1]}`);
-  if (lg.winner === 0) SFX.win();
+  toast(`${nm[lg.winner]} ${lg.winner === 0 && !ONLINE.spectator ? 'win' : 'wins'} game ${lg.gameNo} (+${lg.points}). ${L.score[0]}–${L.score[1]}`);
+  if (lg.winner === 0 && !ONLINE.spectator) SFX.win();
 }
 async function onlineAct(action, extra) {
   if (!ONLINE || ONLINE.busy) return;
@@ -438,6 +403,8 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
+  trackPresence();
+  if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();
   ONLINE.verify = await verifyDice(ONLINE.game, ONLINE.events || []);
   const { data: me } = await SB.from('profiles').select('*').eq('id', ME.id).single();
@@ -451,7 +418,7 @@ async function onlineRematch() {
   await sendChallenge(opp, g.match_to, g.rated);
 }
 async function resignOnline() {
-  if (!ONLINE || ONLINE.game.status !== 'active') return;
+  if (!ONLINE || ONLINE.spectator || ONLINE.game.status !== 'active') return;
   const multi = ONLINE.game.match_to > 1;
   const v = await modal('Resign?', `<p>${multi ? 'Resign just this game (your opponent scores the cube value) or the whole match?' : 'Your opponent wins this game at the current cube value.'}</p>`,
     [{ label: 'Cancel', v: 0 }, ...(multi ? [{ label: 'Resign match', v: 2 }] : []), { label: multi ? 'Resign game' : 'Resign', v: 1, cls: 'primary' }]);
@@ -460,6 +427,9 @@ async function resignOnline() {
 function leaveOnline() {
   if (NET.gameSub) { SB.removeChannel(NET.gameSub); NET.gameSub = null; }
   ONLINE = null; settings.mode = 'ai';
+  if ($('chatBtn')) $('chatBtn').hidden = true;
+  $('chatWrap').classList.remove('open');
+  trackPresence(); loadGames();
 }
 async function findActiveGame() {
   if (!ME || !MYPROF || ONLINE) return null;
