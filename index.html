@@ -3261,7 +3261,7 @@ async function startNet() {
     .subscribe();
   const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (pend && pend[0]) onChallenge(pend[0], 'in');
-  startCommunity(); loadGames();
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { });
 }
 function teardownNet() {
   stopCommunity();
@@ -3489,7 +3489,7 @@ async function syncOnlineHistoryNow() {
       const id = 'o-' + ONLINE.game.id + '-' + cur.gameNo;
       if (!HIST.some(h => h.id === id)) {
         const lg = e.payload;
-        HIST.push({ id, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
+        HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
         storeHistory();
         analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
       }
@@ -3576,6 +3576,47 @@ async function shareSummary(h) {
     else data = { summary: mine };
   }
   if (data && data.summary) { h.sum = h.me === 1 ? flip(data.summary) : data.summary; storeHistory(); }
+}
+
+// One-time repair of online games saved before the duplicate-event fix: rebuild each game's moves from a clean copy
+// of the server log and throw away the old analysis, so accuracy and reviews are recalculated from correct data.
+function recsFromEvents(events, me) {
+  const mp = p => (me === 1 && (p === 0 || p === 1)) ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
+  const out = {}, seen = new Set(); let cur = null;
+  for (const e of events) {
+    if (seen.has(e.seq)) continue; seen.add(e.seq);
+    if (e.type === 'gamestart') cur = { gameNo: e.payload.gameNo, rec: [] };
+    else if (!cur) continue;
+    else if (e.type === 'turn') cur.rec.push({ t: 'turn', p: mp(e.player), s0: ms(e.payload.s0), dice: e.payload.dice, cube: { v: e.payload.cube.v, o: mp(e.payload.cube.o) }, couldDouble: e.payload.couldDouble, opening: e.payload.opening, s1: ms(e.payload.s1) });
+    else if (e.type === 'double' || e.type === 'take' || e.type === 'drop') cur.rec.push({ t: e.type, p: mp(e.player), s0: ms(e.payload.s0), cube: { v: e.payload.cube.v, o: mp(e.payload.cube.o) } });
+    else if (e.type === 'skip') cur.rec.push({ t: 'skip', p: mp(e.player) });
+    else if (e.type === 'gameover') { out[cur.gameNo] = cur.rec; cur = null; }
+  }
+  return out;
+}
+async function repairOnlineHistory() {
+  const old = HIST.filter(h => /^o-/.test(h.id) && !h.v2);
+  if (!old.length || !SB || !ME) return;
+  const byGame = {};
+  for (const h of old) { const gid = h.onlineGame || h.id.slice(2, 38); (byGame[gid] = byGame[gid] || []).push(h); }
+  for (const gid in byGame) {
+    let recs = null, me = null;
+    try {
+      const { data: g } = await SB.from('games').select('white,black').eq('id', gid).maybeSingle();
+      if (g) {
+        me = g.white === ME.id ? 0 : 1;
+        const { data: evs } = await SB.from('game_events').select('seq,type,player,payload').eq('game_id', gid).order('seq');
+        if (evs && evs.length) recs = recsFromEvents(evs, me);
+      }
+    } catch (e) { }
+    for (const h of byGame[gid]) {
+      const no = h.gameNo || +h.id.slice(39);
+      if (recs && recs[no]) { h.rec = recs[no]; h.onlineGame = gid; h.gameNo = no; h.me = me; }
+      h.an = null; h.sum = null; h.v2 = true;
+    }
+  }
+  storeHistory();
+  pendingAnalyses();
 }
 
 // ---------- community: lobby (Play / Friends / Players), open games, quick match, watching, chat ----------
