@@ -46,6 +46,7 @@ async function offerAdd(username) {
   const { data: r, error } = await SB.rpc('friend_request', { p_username: username });
   if (error) { toast(errMsg(error)); return; }
   toast(r === 'accepted' || r === 'already friends' ? 'You\'re friends' : 'Friend request sent');
+  if (data && (r === 'sent' || r === 'accepted')) notifyPush('friend', { user_id: data.id });
   await loadFriends(); refreshFriendsUI();
 }
 
@@ -117,7 +118,7 @@ async function postSeat(kind, len, rated) {
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'post_seat', kind, match_to: len, rated, seed: randSeed() } });
   if (error) { toast(await fnErr(error)); return; }
   if (data.game) { SFX.cube(); await openOnlineGame(data.game.id, data.game); return; }
-  watchMySeat(data.seat);
+  watchMySeat(data.seat); notifyPush('seat', { seat_id: data.seat.id });
   if (kind === 'quick') {
     const v = await modal('Finding an opponent', `<div class="pwSpin"></div><p class="center">${lenTxt(len)}${rated ? ' · rated' : ''}. You'll be matched with the closest rating that's looking right now.</p>`, [{ label: 'Cancel', v: 'cancel' }]);
     if (v === 'cancel' && NET.mySeat) { NET.mySeat = null; clearInterval(NET.seatPoll); await SB.rpc('cancel_seat'); }
@@ -262,10 +263,10 @@ function bindLobby() {
     if ((el = t('watch'))) return openWatch(el.dataset.watch);
     if ((el = t('watchp'))) return watchPlayer(el.dataset.watchp);
     if ((el = t('chal'))) return challengeSetup(NET.profiles[el.dataset.chal]);
-    if ((el = t('facc'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.facc, p_accept: true }); toast('You\'re friends'); return afterFriendChange(); }
+    if ((el = t('facc'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.facc, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: el.dataset.facc }); return afterFriendChange(); }
     if ((el = t('fdec'))) { await SB.rpc('friend_respond', { p_user: el.dataset.fdec, p_accept: false }); return afterFriendChange(); }
     if ((el = t('funsend'))) { await SB.rpc('friend_remove', { p_user: el.dataset.funsend }); return afterFriendChange(); }
-    if ((el = t('fadd'))) { el.disabled = true; const { data, error } = await SB.rpc('friend_request_id', { p_user: el.dataset.fadd }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); return afterFriendChange(); }
+    if ((el = t('fadd'))) { el.disabled = true; const { data, error } = await SB.rpc('friend_request_id', { p_user: el.dataset.fadd }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); if (!error) notifyPush('friend', { user_id: el.dataset.fadd }); return afterFriendChange(); }
     if ((el = t('player'))) return openPlayer(el.dataset.player);
   };
 }
@@ -310,8 +311,8 @@ async function openPlayer(id) {
     ${sent ? '<p class="mnote">Friend request sent.</p>' : ''}<button class="rLink" id="pBlock">Block @${esc(p.username)}</button>`, btns);
   if (v === 'ch') challengeSetup(p);
   if (v === 'watch') openWatch(live);
-  if (v === 'add') { const { data, error } = await SB.rpc('friend_request_id', { p_user: id }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); afterFriendChange(); }
-  if (v === 'accept') { await SB.rpc('friend_respond', { p_user: id, p_accept: true }); toast('You\'re friends'); afterFriendChange(); }
+  if (v === 'add') { const { data, error } = await SB.rpc('friend_request_id', { p_user: id }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); if (!error) notifyPush('friend', { user_id: id }); afterFriendChange(); }
+  if (v === 'accept') { await SB.rpc('friend_respond', { p_user: id, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: id }); afterFriendChange(); }
   if (v === 'remove' && await modal('Remove friend?', `<p>Remove ${esc(p.display_name)} from your friends?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) { await SB.rpc('friend_remove', { p_user: id }); afterFriendChange(); }
 }
 document.addEventListener('click', async e => {
@@ -376,7 +377,7 @@ async function sendChat(text) {
   if (!text || !ONLINE || ONLINE.spectator) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
-  logEvent('chat_sent');
+  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id });
   chatIncoming(data);
 }
 function bindChat() {

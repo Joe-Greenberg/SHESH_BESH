@@ -11,9 +11,10 @@ const randSeed = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => 
 async function initOnline() {
   if (!onlineAvailable()) return;
   SB = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-  const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add');
+  const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add'), gameParam = qs.get('game');
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
-  if (inv || add) history.replaceState(null, '', location.pathname + location.hash);
+  if (inv || add || gameParam) history.replaceState(null, '', location.pathname + location.hash);
+  NET.openGame = gameParam;
   const { data } = await SB.auth.getSession();
   SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') { setTimeout(openNewPassword, 0); return; } if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
   let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
@@ -105,6 +106,8 @@ async function afterSignIn(user) {
   await startNet();
   render();
   showScreen(CUR);
+  if (NET.openGame) { const g = NET.openGame; NET.openGame = null; openOnlineGame(g); }
+  else maybeShowGuide();
 }
 
 // first-time setup: invite code + username
@@ -186,6 +189,7 @@ async function addFriend() {
     if (error) { $('fErr').textContent = error.message.replace(/^.*?:\s/, ''); return; }
     overlayOpen('profileWrap', false);
     toast(data === 'accepted' ? 'You\'re now friends' : data === 'already friends' ? 'Already friends' : 'Request sent');
+    if (data === 'sent' || data === 'accepted') { const { data: pr } = await SB.from('profiles').select('id').eq('username', $('fUser').value.replace(/^@/, '').trim().toLowerCase()).maybeSingle(); if (pr) notifyPush('friend', { user_id: pr.id }); }
     await loadFriends(); refreshFriendsUI();
   };
 }
@@ -212,7 +216,7 @@ async function sendChallenge(p, len, rated) {
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
-  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len });
+  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id });
   clearInterval(NET.chPoll);
   NET.chPoll = setInterval(async () => {
     if (NET.outgoing !== id) { clearInterval(NET.chPoll); return; }
@@ -245,7 +249,7 @@ async function onChallenge(c, dir) {
     [{ label: 'Decline', v: 'no' }, { label: 'Accept', v: 'yes', cls: 'primary' }]);
   if (NET.incoming !== c.id) return;
   NET.incoming = null;
-  if (v === 'no') { await SB.rpc('respond_challenge', { p_id: c.id, p_action: 'decline' }); return; }
+  if (v === 'no') { await SB.rpc('respond_challenge', { p_id: c.id, p_action: 'decline' }); notifyPush('declined', { challenge_id: c.id }); return; }
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'accept', challenge_id: c.id, seed: randSeed() } });
   if (error || !data || !data.game) { toast((data && data.error) || 'That challenge expired'); return; }
   await openOnlineGame(data.game.id, data.game);
@@ -344,6 +348,7 @@ async function onlineAct(action, extra) {
       if (msg !== 'Out of date') toast(msg);
     }
     if (g && g.version >= ONLINE.version) await applyServer(g, false);
+    if (!error && g) notifyPush('turn', { game_id: g.id });
   } finally { ONLINE.busy = false; render(); }
 }
 async function resyncOnline() {

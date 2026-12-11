@@ -1434,6 +1434,7 @@ function renderProfileScreen() {
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
       <button class="listBtn" id="sReset"><span>Reset score vs computer (${score[0]}–${score[1]})</span></button>
     </div></div>
+    ${onlineAvailable() ? appSettingsHTML() : ''}
     ${MYPROF ? `<div class="sect"><h3>Online</h3><div class="card">
       <label class="toggle"><input type="checkbox" id="sPrivate" ${MYPROF.private ? 'checked' : ''}><span></span>Private profile</label>
       <p class="mnote">Hidden from the player list and search. Only friends can challenge or watch you. People can still add you with your exact username or your link.</p>
@@ -1481,6 +1482,7 @@ function renderProfileScreen() {
   if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
   if ($('sIn')) $('sIn').onclick = () => openSignIn();
   if ($('sAdmin')) $('sAdmin').onclick = () => go('admin');
+  bindAppSettings();
   const setOnline = async (col, val, el) => {
     const { error } = await SB.from('profiles').update({ [col]: val }).eq('id', ME.id);
     if (error) { el.checked = !val; toast('Couldn\'t save. Try again.'); return; }
