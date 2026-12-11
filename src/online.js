@@ -100,7 +100,14 @@ function openNewPassword() {
 async function afterSignIn(user) {
   ME = user;
   const { data: prof } = await SB.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (!prof) { openJoin(); return; }
+  if (!prof) {
+    const { data: st } = await SB.rpc('my_status');
+    if (st === 'removed') {
+      modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+      await SB.auth.signOut(); ME = null; showScreen('home'); return;
+    }
+    openJoin(); return;
+  }
   MYPROF = prof;
   PROF.name = prof.display_name; PROF.avatar = prof.avatar || PROF.avatar; saveProfile();
   await startNet();
@@ -414,6 +421,7 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
+  NET.cards = {};
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();

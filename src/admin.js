@@ -1,16 +1,18 @@
 // ---------- owner dashboard (admins only; the data comes from the admin_stats() database function) ----------
-const ADM = { days: 30, data: null, sort: 'last_seen' };
+const ADM = { days: 30, data: null, sort: 'last_seen', people: null };
 async function renderAdmin() {
   const body = $('adminBody');
   if (!MYPROF || !MYPROF.is_admin) { body.innerHTML = `<div class="screenHead"><h2>Owner dashboard</h2></div><p class="mnote">Admins only.</p>`; return; }
   body.innerHTML = `<div class="screenHead"><button class="iconBtn" id="adBack" aria-label="Back">${icon('back', 22)}</button><h2>Owner dashboard</h2><button class="iconBtn" id="adRefresh" aria-label="Refresh">↻</button></div>
     <div class="seg" id="adDays">${[7, 30, 90].map(d => `<button data-v="${d}" class="${ADM.days === d ? 'on' : ''}">${d} days</button>`).join('')}</div>
+    <div id="adPeople">${ADM.people ? peopleHTML(ADM.people) : ''}</div>
     <div id="adMain">${ADM.data ? adminHTML(ADM.data) : '<div class="pwSpin"></div>'}</div>`;
   $('adBack').onclick = () => go('profile');
-  $('adRefresh').onclick = () => loadAdmin();
+  $('adRefresh').onclick = () => { loadAdmin(); loadPeople(); };
   $('adDays').onclick = e => { const v = +e.target.dataset.v; if (v && v !== ADM.days) { ADM.days = v; ADM.data = null; renderAdmin(); loadAdmin(); } };
-  bindAdmin();
+  bindAdmin(); bindPeople();
   if (!ADM.data) loadAdmin();
+  loadPeople();
 }
 async function loadAdmin() {
   const { data, error } = await SB.rpc('admin_stats', { p_days: ADM.days });
@@ -88,4 +90,50 @@ function adminHTML(d) {
 function bindAdmin() {
   const t = document.querySelector('.adTable thead');
   if (t) t.onclick = e => { const k = e.target.dataset.sort; if (k) { ADM.sort = k; $('adMain').innerHTML = adminHTML(ADM.data); bindAdmin(); } };
+}
+
+// ----- people & invites: who invited whom, remove access, invite switches -----
+async function loadPeople() {
+  const { data, error } = await SB.rpc('admin_people');
+  if (error) return;
+  ADM.people = data;
+  if (CUR === 'admin' && $('adPeople')) { $('adPeople').innerHTML = peopleHTML(data); bindPeople(); }
+}
+function peopleHTML(P) {
+  const tag = (t, cls) => `<span class="ptag ${cls || ''}">${t}</span>`;
+  const mem = P.members.map(m => `<div class="pRow" data-mid="${m.id}"><div class="pMain"><b>${esc(m.name)}</b><small>@${esc(m.username)} · ${m.invited_by ? 'invited by @' + esc(m.invited_by) : 'founder'}${m.invited.length ? ` · invited ${m.invited.length}: ${m.invited.map(u => '@' + esc(u)).join(', ')}` : ''}</small></div>
+      <div class="pTags">${m.admin ? tag('admin', 'gold') : ''}${m.banned ? tag('removed', 'red') : ''}${!m.can_invite && !m.banned ? tag('no invites') : ''}</div>
+      ${m.admin ? '' : `<button class="b small" data-manage="${m.id}">Manage</button>`}</div>`).join('');
+  const links = P.links.map(l => `<div class="pRow"><div class="pMain"><b class="mono">${esc(l.code)}</b><small>${l.by ? '@' + esc(l.by) : 'founder code'} · ${l.uses}/${l.max} used · ${l.disabled ? 'turned off' : l.usable ? 'expires ' + new Date(l.expires).toLocaleDateString() : 'not usable'}</small></div>
+      ${l.by ? `<button class="b small" data-link="${esc(l.code)}" data-off="${l.disabled ? 0 : 1}">${l.disabled ? 'Turn on' : 'Turn off'}</button>` : ''}</div>`).join('') || '<p class="mnote">No invite links yet.</p>';
+  return `<div class="card adCard"><div class="adCT"><b>Invites</b></div>
+      <label class="toggle"><input type="checkbox" id="adInv" ${P.invites_enabled ? 'checked' : ''}><span></span>Members can invite people</label>
+      <p class="mnote">Off: nobody can join with any invite link, yours included, and members can't make new links. Turn it back on any time.</p></div>
+    <div class="card adCard"><div class="adCT"><b>People</b><span>${P.members.length} accounts</span></div>${mem}</div>
+    <div class="card adCard"><div class="adCT"><b>Invite links</b></div>${links}</div>`;
+}
+function bindPeople() {
+  const box = $('adPeople'); if (!box) return;
+  if ($('adInv')) $('adInv').onchange = async e => {
+    const { error } = await SB.rpc('admin_set_invites', { p_enabled: e.target.checked });
+    toast(error ? 'Couldn\'t change it' : e.target.checked ? 'Invites on' : 'Invites off'); loadPeople();
+  };
+  box.onclick = async e => {
+    const l = e.target.closest('[data-link]');
+    if (l) { await SB.rpc('admin_disable_invite', { p_code: l.dataset.link, p_disabled: l.dataset.off === '1' }); loadPeople(); return; }
+    const m = e.target.closest('[data-manage]'); if (!m) return;
+    const p = ADM.people.members.find(x => x.id === m.dataset.manage); if (!p) return;
+    const btns = [{ label: 'Close', v: 0 }];
+    btns.push({ label: p.can_invite ? 'Turn off their invites' : 'Allow their invites', v: 'inv' });
+    btns.push({ label: p.banned ? 'Restore access' : 'Remove access', v: 'ban', cls: 'primary' });
+    const v = await modal(p.name, `<p>@${esc(p.username)} · joined ${new Date(p.joined).toLocaleDateString()} · last seen ${ago(p.last_seen) === 'now' ? 'just now' : ago(p.last_seen) + ' ago'}</p>
+      <p>${p.invited_by ? 'Invited by @' + esc(p.invited_by) : 'Founder account'}. ${p.invited.length ? 'They invited ' + p.invited.map(u => '@' + esc(u)).join(', ') + '.' : 'They haven\'t invited anyone.'}</p>
+      <p class="mnote"><b>Remove access</b> signs them out, blocks sign-in, cancels their open games and challenges, turns off their invite links and hides them from the player list. Their past matches and ratings stay. You can restore them any time.</p>`, btns);
+    if (v === 'inv') { const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: null, p_can_invite: !p.can_invite }); toast(error ? error.message : 'Saved'); loadPeople(); }
+    if (v === 'ban') {
+      if (!p.banned && !await modal('Remove access?', `<p>Remove @${esc(p.username)} from online play?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) return;
+      const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: !p.banned, p_can_invite: null });
+      toast(error ? error.message : p.banned ? 'Access restored' : 'Access removed'); loadPeople();
+    }
+  };
 }

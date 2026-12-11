@@ -277,6 +277,20 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* people admin */
+#admin [hidden],.card[hidden]{display:none!important}
+.pRow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}.pRow:first-of-type{border-top:0}
+.pMain{flex:1;min-width:0}.pMain small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.pTags{display:flex;gap:4px;flex-wrap:wrap}.ptag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--muted)}
+.ptag.gold{background:rgba(240,195,90,.15);color:var(--gold)}.ptag.red{background:rgba(239,68,68,.15);color:#fca5a5}
+.mono{font-family:ui-monospace,Menlo,monospace}
+/* badges */
+.bdg{margin-left:6px;font-style:normal;font-size:13px;letter-spacing:1px}.bdg i{font-style:normal}
+.skillLine{margin:10px 0 6px;font-size:15px}.skillLine small{display:block;color:var(--muted);font-size:12px}
+.bdgList{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.bdgRow{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.bdgRow .bi{font-size:22px}.bdgRow small{display:block;color:var(--muted);font-size:12px}
+.myBadges .skillLine{margin-top:0}
 /* install guide */
 #mBtns .b{font-size:15px}
 .gsteps{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:10px}

@@ -277,6 +277,20 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* people admin */
+#admin [hidden],.card[hidden]{display:none!important}
+.pRow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}.pRow:first-of-type{border-top:0}
+.pMain{flex:1;min-width:0}.pMain small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.pTags{display:flex;gap:4px;flex-wrap:wrap}.ptag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--muted)}
+.ptag.gold{background:rgba(240,195,90,.15);color:var(--gold)}.ptag.red{background:rgba(239,68,68,.15);color:#fca5a5}
+.mono{font-family:ui-monospace,Menlo,monospace}
+/* badges */
+.bdg{margin-left:6px;font-style:normal;font-size:13px;letter-spacing:1px}.bdg i{font-style:normal}
+.skillLine{margin:10px 0 6px;font-size:15px}.skillLine small{display:block;color:var(--muted);font-size:12px}
+.bdgList{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.bdgRow{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.bdgRow .bi{font-size:22px}.bdgRow small{display:block;color:var(--muted);font-size:12px}
+.myBadges .skillLine{margin-top:0}
 /* install guide */
 #mBtns .b{font-size:15px}
 .gsteps{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:10px}
@@ -3077,8 +3091,9 @@ function renderProfileScreen() {
     <div class="screenHead"><button class="iconBtn" id="prBack" aria-label="Back">${icon('back', 22)}</button><h2>Profile &amp; settings</h2></div>
     <div class="profHero">
       <button class="bigAv" id="prAv" aria-label="Change avatar">${avatarSVG(av, 96)}<span class="avEdit">Change</span></button>
-      ${MYPROF ? `<div class="statline"><span><b>${Math.round(MYPROF.rating)}</b>rating</span><span><b>${MYPROF.wins}</b>wins</span><span><b>${MYPROF.losses}</b>losses</span></div>` : ''}
+      ${MYPROF ? `<div class="statline"><span><b>${Math.round(MYPROF.rating)}</b>rating</span><span><b>${NET.cards && NET.cards[ME.id] && NET.cards[ME.id].skill != null ? NET.cards[ME.id].skill : '–'}</b>skill</span><span><b>${MYPROF.wins}</b>wins</span><span><b>${MYPROF.losses}</b>losses</span></div>` : ''}
     </div>
+    ${MYPROF ? `<div class="card myBadges">${NET.cards[ME.id] ? badgeList(ME.id, 'me') : '<p class="mnote">Loading your badges…</p>'}</div>` : ''}
     <div class="card" id="prGridCard" hidden><div class="avGrid" id="pGrid">${grid()}</div><label class="b upload">Upload a photo<input type="file" accept="image/*" id="pFile" hidden></label></div>
     <div class="card">
       <label class="t" for="prName">Display name</label><input id="prName" class="tin" maxlength="24" value="${esc(PROF.name)}" autocomplete="nickname">
@@ -3105,6 +3120,7 @@ function renderProfileScreen() {
     </div></div>
     <div class="sect"><h3>About</h3><div class="card"><p class="mnote">${esc(Eng.ready ? 'Analysis engine ready: GNU Backgammon neural nets (GPL).' : Eng.failed ? 'Analysis engine couldn\'t load here. Play still works; reviews and the coach need it.' : 'Analysis engine loading…')}</p><p class="mnote">Offline dice use your browser's cryptographic random generator. Online dice are rolled by the server and can be verified after every match. Scoring: single 1, gammon 2, backgammon 3, times the cube.</p></div></div>`;
   const refreshAv = () => { $('prAv').innerHTML = avatarSVG(av, 96) + '<span class="avEdit">Change</span>'; $('pGrid').innerHTML = grid(); };
+  if (MYPROF && !NET.cards[ME.id]) wantCards([ME.id]);
   $('prBack').onclick = () => history.length > 1 ? history.back() : go('home');
   $('prAv').onclick = () => { gridOpen = !gridOpen; $('prGridCard').hidden = !gridOpen; };
   $('pGrid').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { av = { a: b.dataset.a }; refreshAv(); } };
@@ -3274,7 +3290,14 @@ function openNewPassword() {
 async function afterSignIn(user) {
   ME = user;
   const { data: prof } = await SB.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (!prof) { openJoin(); return; }
+  if (!prof) {
+    const { data: st } = await SB.rpc('my_status');
+    if (st === 'removed') {
+      modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+      await SB.auth.signOut(); ME = null; showScreen('home'); return;
+    }
+    openJoin(); return;
+  }
   MYPROF = prof;
   PROF.name = prof.display_name; PROF.avatar = prof.avatar || PROF.avatar; saveProfile();
   await startNet();
@@ -3588,6 +3611,7 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
+  NET.cards = {};
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();
@@ -3888,8 +3912,32 @@ function playPane() {
   if (NET.live.length) h += `<div class="sect"><h3>Live now</h3><div class="card flush">${NET.live.map(g => gameRow(g, false)).join('')}</div></div>`;
   return h;
 }
+// ----- skill score and badges (computed by the server from recent games) -----
+NET.cards = NET.cards || {};
+let cardsT = null, cardsWant = new Set();
+function wantCards(ids) {
+  for (const id of ids) if (id && !NET.cards[id]) cardsWant.add(id);
+  if (!cardsWant.size) return;
+  clearTimeout(cardsT);
+  cardsT = setTimeout(async () => {
+    const ids2 = [...cardsWant].slice(0, 60); cardsWant = new Set();
+    const { data } = await SB.rpc('player_cards', { p_ids: ids2 });
+    for (const id of ids2) NET.cards[id] = { skill: null, badges: [] };
+    for (const r of data || []) NET.cards[r.user_id] = r;
+    if (CUR === 'lobby') renderLobby();
+    if (CUR === 'profile') renderProfileScreen();
+  }, 150);
+}
+function badgeIcons(id) { const c = NET.cards[id]; return c && c.badges && c.badges.length ? `<span class="bdg">${c.badges.map(b => `<i title="${esc(b.name)}">${b.icon}</i>`).join('')}</span>` : ''; }
+function badgeList(id, who) {
+  const c = NET.cards[id]; if (!c) return '';
+  const sk = c.skill != null ? `<div class="skillLine">Skill <b>${c.skill}</b> <small>average accuracy over the last ${c.skill_games} reviewed games, luck doesn't count</small></div>` : `<div class="skillLine"><small>Skill score appears after 3 reviewed online games.</small></div>`;
+  const bs = c.badges && c.badges.length ? c.badges.map(b => `<div class="bdgRow"><span class="bi">${b.icon}</span><span><b>${esc(b.name)}</b><small>${esc(b.desc.replace(/them/g, who === 'me' ? 'you' : 'them'))}</small></span></div>`).join('') : '<p class="mnote">No badges right now. Badges come from the last 5 games.</p>';
+  return sk + `<div class="bdgList">${bs}</div>`;
+}
 function personRow(p, right, sub) {
-  return `<div class="frow" data-player="${p.id}"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)} · ${Math.round(p.rating)} ${sub || statusTxt(p)}</small></span>${right || ''}</div>`;
+  wantCards([p.id]);
+  return `<div class="frow" data-player="${p.id}"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname"><b>${esc(p.display_name)}${badgeIcons(p.id)}</b><small>@${esc(p.username)} · ${Math.round(p.rating)} ${sub || statusTxt(p)}</small></span>${right || ''}</div>`;
 }
 function friendsPane() {
   let h = '';
@@ -3959,7 +4007,7 @@ async function shareMyLink() {
   if (error) { toast(errMsg(error)); return; }
   const link = `${location.origin}${location.pathname}?invite=${code}&add=${encodeURIComponent(MYPROF.username)}`;
   logEvent('friend_link');
-  const v = await modal('Your friend link', `<p>Anyone who opens it can add you. Members get a one-tap friend request to you. New people can join with it (up to 5, for 14 days) and start as your friend.</p><div class="linkbox">${esc(link)}</div>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
+  const v = await modal('Your friend link', `<p>Anyone who opens it can add you. Members get a one-tap friend request to you. New people can join with it and start as your friend. When a link fills up or expires, tapping here gives you a fresh one.</p><div class="linkbox">${esc(link)}</div>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
   if (v === 1) { try { if (navigator.share) await navigator.share({ title: 'Play backgammon with me', text: `Add me on Shesh Besh: @${MYPROF.username}`, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { } }
 }
 async function openRankings() {
@@ -3968,17 +4016,21 @@ async function openRankings() {
   // only players with at least one rated match are ranked
   const full = [...(data || []), meRow].filter(p => p.rated_games > 0).sort((a, b) => b.rating - a.rating), all = full.slice(0, 50);
   const pos = full.findIndex(p => p.id === ME.id) + 1;
-  const row = (p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 30)}<span class="fname"><b>${esc(p.display_name)}</b>${p.rated_games < 10 ? '<small>provisional</small>' : ''}</span><span class="rkn">${p.wins + p.losses}</span><span class="rkn w">${p.wins}</span><span class="rkn l">${p.losses}</span><b class="rkr">${Math.round(p.rating)}</b></div>`;
-  const head = `<div class="rkrow rkhead"><span class="rk">#</span><span class="fname">Player</span><span class="rkn">GP</span><span class="rkn">W</span><span class="rkn">L</span><span class="rkr">Rating</span></div>`;
+  const { data: cards } = await SB.rpc('player_cards', { p_ids: all.map(p => p.id) });
+  for (const r of cards || []) NET.cards[r.user_id] = r;
+  const sk = id => NET.cards[id] && NET.cards[id].skill != null ? NET.cards[id].skill : '–';
+  const row = (p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 30)}<span class="fname"><b>${esc(p.display_name)}${badgeIcons(p.id)}</b>${p.rated_games < 10 ? '<small>provisional</small>' : ''}</span><span class="rkn">${p.wins + p.losses}</span><span class="rkn w">${p.wins}</span><span class="rkn l">${p.losses}</span><span class="rkn">${sk(p.id)}</span><b class="rkr">${Math.round(p.rating)}</b></div>`;
+  const head = `<div class="rkrow rkhead"><span class="rk">#</span><span class="fname">Player</span><span class="rkn">GP</span><span class="rkn">W</span><span class="rkn">L</span><span class="rkn">Skill</span><span class="rkr">Rating</span></div>`;
   const note = pos ? `You're <b>#${pos}</b> of ${full.length}.` : `You'll be ranked after your first rated match.`;
   await modal('Rankings', `<p class="mnote">${note}</p>${all.length ? head + `<div class="rklist">${all.map(row).join('')}</div>` : '<p class="mnote pad">No one has played a rated match yet.</p>'}
-    <p class="mnote">GP = matches played, W = won, L = lost. Everyone starts at 1500 and is provisional for their first 10 rated matches. Games against the computer don't count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
+    <p class="mnote">GP = matches played, W = won, L = lost. Skill = average accuracy in recent reviewed games (luck doesn't count). Everyone starts at 1500 and is provisional for their first 10 rated matches. Games against the computer don't count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
 }
 
 // ----- player card -----
 async function openPlayer(id) {
   if (id === ME.id) { go('profile'); return; }
   const p = await getProfile(id); if (!p) { toast('Player not found'); return; }
+  if (!NET.cards[id]) { const { data } = await SB.rpc('player_cards', { p_ids: [id] }); NET.cards[id] = (data && data[0]) || { skill: null, badges: [] }; }
   const dirRow = (NET.dir.rows || []).find(r => r.id === id);
   const isFriend = NET.friends.some(f => f.id === id), sent = (NET.sent || []).some(f => f.id === id), recv = NET.pending.some(f => f.id === id);
   const { data: h2h } = await SB.from('games').select('white,winner').eq('status', 'finished').or(`and(white.eq.${ME.id},black.eq.${id}),and(white.eq.${id},black.eq.${ME.id})`);
@@ -3991,6 +4043,7 @@ async function openPlayer(id) {
   btns.push({ label: 'Close', v: 0 });
   const v = await modal(p.display_name, `<div class="fhead">${avatarSVG(p.avatar, 72)}<div><b>@${esc(p.username)}</b><small>Rating ${Math.round(p.rating)} · ${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small><small>${statusTxt(p)}${dirRow && dirRow.mutual ? ` · ${dirRow.mutual} mutual friend${dirRow.mutual > 1 ? 's' : ''}` : ''}</small></div></div>
     <div class="h2h">${w + l ? `You vs ${esc(p.display_name)}: <b>${w}–${l}</b>` : 'You haven\'t played each other yet'}</div>
+    ${badgeList(id, 'them')}
     ${sent ? '<p class="mnote">Friend request sent.</p>' : ''}<button class="rLink" id="pBlock">Block @${esc(p.username)}</button>`, btns);
   if (v === 'ch') challengeSetup(p);
   if (v === 'watch') openWatch(live);
@@ -4071,18 +4124,20 @@ function bindChat() {
 }
 
 // ---------- owner dashboard (admins only; the data comes from the admin_stats() database function) ----------
-const ADM = { days: 30, data: null, sort: 'last_seen' };
+const ADM = { days: 30, data: null, sort: 'last_seen', people: null };
 async function renderAdmin() {
   const body = $('adminBody');
   if (!MYPROF || !MYPROF.is_admin) { body.innerHTML = `<div class="screenHead"><h2>Owner dashboard</h2></div><p class="mnote">Admins only.</p>`; return; }
   body.innerHTML = `<div class="screenHead"><button class="iconBtn" id="adBack" aria-label="Back">${icon('back', 22)}</button><h2>Owner dashboard</h2><button class="iconBtn" id="adRefresh" aria-label="Refresh">↻</button></div>
     <div class="seg" id="adDays">${[7, 30, 90].map(d => `<button data-v="${d}" class="${ADM.days === d ? 'on' : ''}">${d} days</button>`).join('')}</div>
+    <div id="adPeople">${ADM.people ? peopleHTML(ADM.people) : ''}</div>
     <div id="adMain">${ADM.data ? adminHTML(ADM.data) : '<div class="pwSpin"></div>'}</div>`;
   $('adBack').onclick = () => go('profile');
-  $('adRefresh').onclick = () => loadAdmin();
+  $('adRefresh').onclick = () => { loadAdmin(); loadPeople(); };
   $('adDays').onclick = e => { const v = +e.target.dataset.v; if (v && v !== ADM.days) { ADM.days = v; ADM.data = null; renderAdmin(); loadAdmin(); } };
-  bindAdmin();
+  bindAdmin(); bindPeople();
   if (!ADM.data) loadAdmin();
+  loadPeople();
 }
 async function loadAdmin() {
   const { data, error } = await SB.rpc('admin_stats', { p_days: ADM.days });
@@ -4160,6 +4215,52 @@ function adminHTML(d) {
 function bindAdmin() {
   const t = document.querySelector('.adTable thead');
   if (t) t.onclick = e => { const k = e.target.dataset.sort; if (k) { ADM.sort = k; $('adMain').innerHTML = adminHTML(ADM.data); bindAdmin(); } };
+}
+
+// ----- people & invites: who invited whom, remove access, invite switches -----
+async function loadPeople() {
+  const { data, error } = await SB.rpc('admin_people');
+  if (error) return;
+  ADM.people = data;
+  if (CUR === 'admin' && $('adPeople')) { $('adPeople').innerHTML = peopleHTML(data); bindPeople(); }
+}
+function peopleHTML(P) {
+  const tag = (t, cls) => `<span class="ptag ${cls || ''}">${t}</span>`;
+  const mem = P.members.map(m => `<div class="pRow" data-mid="${m.id}"><div class="pMain"><b>${esc(m.name)}</b><small>@${esc(m.username)} · ${m.invited_by ? 'invited by @' + esc(m.invited_by) : 'founder'}${m.invited.length ? ` · invited ${m.invited.length}: ${m.invited.map(u => '@' + esc(u)).join(', ')}` : ''}</small></div>
+      <div class="pTags">${m.admin ? tag('admin', 'gold') : ''}${m.banned ? tag('removed', 'red') : ''}${!m.can_invite && !m.banned ? tag('no invites') : ''}</div>
+      ${m.admin ? '' : `<button class="b small" data-manage="${m.id}">Manage</button>`}</div>`).join('');
+  const links = P.links.map(l => `<div class="pRow"><div class="pMain"><b class="mono">${esc(l.code)}</b><small>${l.by ? '@' + esc(l.by) : 'founder code'} · ${l.uses}/${l.max} used · ${l.disabled ? 'turned off' : l.usable ? 'expires ' + new Date(l.expires).toLocaleDateString() : 'not usable'}</small></div>
+      ${l.by ? `<button class="b small" data-link="${esc(l.code)}" data-off="${l.disabled ? 0 : 1}">${l.disabled ? 'Turn on' : 'Turn off'}</button>` : ''}</div>`).join('') || '<p class="mnote">No invite links yet.</p>';
+  return `<div class="card adCard"><div class="adCT"><b>Invites</b></div>
+      <label class="toggle"><input type="checkbox" id="adInv" ${P.invites_enabled ? 'checked' : ''}><span></span>Members can invite people</label>
+      <p class="mnote">Off: nobody can join with any invite link, yours included, and members can't make new links. Turn it back on any time.</p></div>
+    <div class="card adCard"><div class="adCT"><b>People</b><span>${P.members.length} accounts</span></div>${mem}</div>
+    <div class="card adCard"><div class="adCT"><b>Invite links</b></div>${links}</div>`;
+}
+function bindPeople() {
+  const box = $('adPeople'); if (!box) return;
+  if ($('adInv')) $('adInv').onchange = async e => {
+    const { error } = await SB.rpc('admin_set_invites', { p_enabled: e.target.checked });
+    toast(error ? 'Couldn\'t change it' : e.target.checked ? 'Invites on' : 'Invites off'); loadPeople();
+  };
+  box.onclick = async e => {
+    const l = e.target.closest('[data-link]');
+    if (l) { await SB.rpc('admin_disable_invite', { p_code: l.dataset.link, p_disabled: l.dataset.off === '1' }); loadPeople(); return; }
+    const m = e.target.closest('[data-manage]'); if (!m) return;
+    const p = ADM.people.members.find(x => x.id === m.dataset.manage); if (!p) return;
+    const btns = [{ label: 'Close', v: 0 }];
+    btns.push({ label: p.can_invite ? 'Turn off their invites' : 'Allow their invites', v: 'inv' });
+    btns.push({ label: p.banned ? 'Restore access' : 'Remove access', v: 'ban', cls: 'primary' });
+    const v = await modal(p.name, `<p>@${esc(p.username)} · joined ${new Date(p.joined).toLocaleDateString()} · last seen ${ago(p.last_seen) === 'now' ? 'just now' : ago(p.last_seen) + ' ago'}</p>
+      <p>${p.invited_by ? 'Invited by @' + esc(p.invited_by) : 'Founder account'}. ${p.invited.length ? 'They invited ' + p.invited.map(u => '@' + esc(u)).join(', ') + '.' : 'They haven\'t invited anyone.'}</p>
+      <p class="mnote"><b>Remove access</b> signs them out, blocks sign-in, cancels their open games and challenges, turns off their invite links and hides them from the player list. Their past matches and ratings stay. You can restore them any time.</p>`, btns);
+    if (v === 'inv') { const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: null, p_can_invite: !p.can_invite }); toast(error ? error.message : 'Saved'); loadPeople(); }
+    if (v === 'ban') {
+      if (!p.banned && !await modal('Remove access?', `<p>Remove @${esc(p.username)} from online play?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) return;
+      const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: !p.banned, p_can_invite: null });
+      toast(error ? error.message : p.banned ? 'Access restored' : 'Access removed'); loadPeople();
+    }
+  };
 }
 
 // ---------- home screen install guide + push notifications ----------

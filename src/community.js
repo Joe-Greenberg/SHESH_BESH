@@ -206,8 +206,32 @@ function playPane() {
   if (NET.live.length) h += `<div class="sect"><h3>Live now</h3><div class="card flush">${NET.live.map(g => gameRow(g, false)).join('')}</div></div>`;
   return h;
 }
+// ----- skill score and badges (computed by the server from recent games) -----
+NET.cards = NET.cards || {};
+let cardsT = null, cardsWant = new Set();
+function wantCards(ids) {
+  for (const id of ids) if (id && !NET.cards[id]) cardsWant.add(id);
+  if (!cardsWant.size) return;
+  clearTimeout(cardsT);
+  cardsT = setTimeout(async () => {
+    const ids2 = [...cardsWant].slice(0, 60); cardsWant = new Set();
+    const { data } = await SB.rpc('player_cards', { p_ids: ids2 });
+    for (const id of ids2) NET.cards[id] = { skill: null, badges: [] };
+    for (const r of data || []) NET.cards[r.user_id] = r;
+    if (CUR === 'lobby') renderLobby();
+    if (CUR === 'profile') renderProfileScreen();
+  }, 150);
+}
+function badgeIcons(id) { const c = NET.cards[id]; return c && c.badges && c.badges.length ? `<span class="bdg">${c.badges.map(b => `<i title="${esc(b.name)}">${b.icon}</i>`).join('')}</span>` : ''; }
+function badgeList(id, who) {
+  const c = NET.cards[id]; if (!c) return '';
+  const sk = c.skill != null ? `<div class="skillLine">Skill <b>${c.skill}</b> <small>average accuracy over the last ${c.skill_games} reviewed games, luck doesn't count</small></div>` : `<div class="skillLine"><small>Skill score appears after 3 reviewed online games.</small></div>`;
+  const bs = c.badges && c.badges.length ? c.badges.map(b => `<div class="bdgRow"><span class="bi">${b.icon}</span><span><b>${esc(b.name)}</b><small>${esc(b.desc.replace(/them/g, who === 'me' ? 'you' : 'them'))}</small></span></div>`).join('') : '<p class="mnote">No badges right now. Badges come from the last 5 games.</p>';
+  return sk + `<div class="bdgList">${bs}</div>`;
+}
 function personRow(p, right, sub) {
-  return `<div class="frow" data-player="${p.id}"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)} · ${Math.round(p.rating)} ${sub || statusTxt(p)}</small></span>${right || ''}</div>`;
+  wantCards([p.id]);
+  return `<div class="frow" data-player="${p.id}"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname"><b>${esc(p.display_name)}${badgeIcons(p.id)}</b><small>@${esc(p.username)} · ${Math.round(p.rating)} ${sub || statusTxt(p)}</small></span>${right || ''}</div>`;
 }
 function friendsPane() {
   let h = '';
@@ -277,7 +301,7 @@ async function shareMyLink() {
   if (error) { toast(errMsg(error)); return; }
   const link = `${location.origin}${location.pathname}?invite=${code}&add=${encodeURIComponent(MYPROF.username)}`;
   logEvent('friend_link');
-  const v = await modal('Your friend link', `<p>Anyone who opens it can add you. Members get a one-tap friend request to you. New people can join with it (up to 5, for 14 days) and start as your friend.</p><div class="linkbox">${esc(link)}</div>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
+  const v = await modal('Your friend link', `<p>Anyone who opens it can add you. Members get a one-tap friend request to you. New people can join with it and start as your friend. When a link fills up or expires, tapping here gives you a fresh one.</p><div class="linkbox">${esc(link)}</div>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
   if (v === 1) { try { if (navigator.share) await navigator.share({ title: 'Play backgammon with me', text: `Add me on Shesh Besh: @${MYPROF.username}`, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { } }
 }
 async function openRankings() {
@@ -286,17 +310,21 @@ async function openRankings() {
   // only players with at least one rated match are ranked
   const full = [...(data || []), meRow].filter(p => p.rated_games > 0).sort((a, b) => b.rating - a.rating), all = full.slice(0, 50);
   const pos = full.findIndex(p => p.id === ME.id) + 1;
-  const row = (p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 30)}<span class="fname"><b>${esc(p.display_name)}</b>${p.rated_games < 10 ? '<small>provisional</small>' : ''}</span><span class="rkn">${p.wins + p.losses}</span><span class="rkn w">${p.wins}</span><span class="rkn l">${p.losses}</span><b class="rkr">${Math.round(p.rating)}</b></div>`;
-  const head = `<div class="rkrow rkhead"><span class="rk">#</span><span class="fname">Player</span><span class="rkn">GP</span><span class="rkn">W</span><span class="rkn">L</span><span class="rkr">Rating</span></div>`;
+  const { data: cards } = await SB.rpc('player_cards', { p_ids: all.map(p => p.id) });
+  for (const r of cards || []) NET.cards[r.user_id] = r;
+  const sk = id => NET.cards[id] && NET.cards[id].skill != null ? NET.cards[id].skill : '–';
+  const row = (p, i) => `<div class="rkrow${p.id === ME.id ? ' me' : ''}"><span class="rk">${i + 1}</span>${avatarSVG(p.avatar, 30)}<span class="fname"><b>${esc(p.display_name)}${badgeIcons(p.id)}</b>${p.rated_games < 10 ? '<small>provisional</small>' : ''}</span><span class="rkn">${p.wins + p.losses}</span><span class="rkn w">${p.wins}</span><span class="rkn l">${p.losses}</span><span class="rkn">${sk(p.id)}</span><b class="rkr">${Math.round(p.rating)}</b></div>`;
+  const head = `<div class="rkrow rkhead"><span class="rk">#</span><span class="fname">Player</span><span class="rkn">GP</span><span class="rkn">W</span><span class="rkn">L</span><span class="rkn">Skill</span><span class="rkr">Rating</span></div>`;
   const note = pos ? `You're <b>#${pos}</b> of ${full.length}.` : `You'll be ranked after your first rated match.`;
   await modal('Rankings', `<p class="mnote">${note}</p>${all.length ? head + `<div class="rklist">${all.map(row).join('')}</div>` : '<p class="mnote pad">No one has played a rated match yet.</p>'}
-    <p class="mnote">GP = matches played, W = won, L = lost. Everyone starts at 1500 and is provisional for their first 10 rated matches. Games against the computer don't count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
+    <p class="mnote">GP = matches played, W = won, L = lost. Skill = average accuracy in recent reviewed games (luck doesn't count). Everyone starts at 1500 and is provisional for their first 10 rated matches. Games against the computer don't count. Longer matches move ratings more.</p>`, [{ label: 'Close', v: 1, cls: 'primary' }]);
 }
 
 // ----- player card -----
 async function openPlayer(id) {
   if (id === ME.id) { go('profile'); return; }
   const p = await getProfile(id); if (!p) { toast('Player not found'); return; }
+  if (!NET.cards[id]) { const { data } = await SB.rpc('player_cards', { p_ids: [id] }); NET.cards[id] = (data && data[0]) || { skill: null, badges: [] }; }
   const dirRow = (NET.dir.rows || []).find(r => r.id === id);
   const isFriend = NET.friends.some(f => f.id === id), sent = (NET.sent || []).some(f => f.id === id), recv = NET.pending.some(f => f.id === id);
   const { data: h2h } = await SB.from('games').select('white,winner').eq('status', 'finished').or(`and(white.eq.${ME.id},black.eq.${id}),and(white.eq.${id},black.eq.${ME.id})`);
@@ -309,6 +337,7 @@ async function openPlayer(id) {
   btns.push({ label: 'Close', v: 0 });
   const v = await modal(p.display_name, `<div class="fhead">${avatarSVG(p.avatar, 72)}<div><b>@${esc(p.username)}</b><small>Rating ${Math.round(p.rating)} · ${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small><small>${statusTxt(p)}${dirRow && dirRow.mutual ? ` · ${dirRow.mutual} mutual friend${dirRow.mutual > 1 ? 's' : ''}` : ''}</small></div></div>
     <div class="h2h">${w + l ? `You vs ${esc(p.display_name)}: <b>${w}–${l}</b>` : 'You haven\'t played each other yet'}</div>
+    ${badgeList(id, 'them')}
     ${sent ? '<p class="mnote">Friend request sent.</p>' : ''}<button class="rLink" id="pBlock">Block @${esc(p.username)}</button>`, btns);
   if (v === 'ch') challengeSetup(p);
   if (v === 'watch') openWatch(live);

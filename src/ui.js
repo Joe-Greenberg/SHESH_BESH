@@ -1420,8 +1420,9 @@ function renderProfileScreen() {
     <div class="screenHead"><button class="iconBtn" id="prBack" aria-label="Back">${icon('back', 22)}</button><h2>Profile &amp; settings</h2></div>
     <div class="profHero">
       <button class="bigAv" id="prAv" aria-label="Change avatar">${avatarSVG(av, 96)}<span class="avEdit">Change</span></button>
-      ${MYPROF ? `<div class="statline"><span><b>${Math.round(MYPROF.rating)}</b>rating</span><span><b>${MYPROF.wins}</b>wins</span><span><b>${MYPROF.losses}</b>losses</span></div>` : ''}
+      ${MYPROF ? `<div class="statline"><span><b>${Math.round(MYPROF.rating)}</b>rating</span><span><b>${NET.cards && NET.cards[ME.id] && NET.cards[ME.id].skill != null ? NET.cards[ME.id].skill : '–'}</b>skill</span><span><b>${MYPROF.wins}</b>wins</span><span><b>${MYPROF.losses}</b>losses</span></div>` : ''}
     </div>
+    ${MYPROF ? `<div class="card myBadges">${NET.cards[ME.id] ? badgeList(ME.id, 'me') : '<p class="mnote">Loading your badges…</p>'}</div>` : ''}
     <div class="card" id="prGridCard" hidden><div class="avGrid" id="pGrid">${grid()}</div><label class="b upload">Upload a photo<input type="file" accept="image/*" id="pFile" hidden></label></div>
     <div class="card">
       <label class="t" for="prName">Display name</label><input id="prName" class="tin" maxlength="24" value="${esc(PROF.name)}" autocomplete="nickname">
@@ -1448,6 +1449,7 @@ function renderProfileScreen() {
     </div></div>
     <div class="sect"><h3>About</h3><div class="card"><p class="mnote">${esc(Eng.ready ? 'Analysis engine ready: GNU Backgammon neural nets (GPL).' : Eng.failed ? 'Analysis engine couldn\'t load here. Play still works; reviews and the coach need it.' : 'Analysis engine loading…')}</p><p class="mnote">Offline dice use your browser's cryptographic random generator. Online dice are rolled by the server and can be verified after every match. Scoring: single 1, gammon 2, backgammon 3, times the cube.</p></div></div>`;
   const refreshAv = () => { $('prAv').innerHTML = avatarSVG(av, 96) + '<span class="avEdit">Change</span>'; $('pGrid').innerHTML = grid(); };
+  if (MYPROF && !NET.cards[ME.id]) wantCards([ME.id]);
   $('prBack').onclick = () => history.length > 1 ? history.back() : go('home');
   $('prAv').onclick = () => { gridOpen = !gridOpen; $('prGridCard').hidden = !gridOpen; };
   $('pGrid').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { av = { a: b.dataset.a }; refreshAv(); } };
