@@ -212,7 +212,7 @@ async function sendChallenge(p, len, rated) {
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
-  NET.outgoing = id; NET.outgoingTo = p;
+  NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len });
   clearInterval(NET.chPoll);
   NET.chPoll = setInterval(async () => {
     if (NET.outgoing !== id) { clearInterval(NET.chPoll); return; }

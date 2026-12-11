@@ -1,3 +1,7 @@
+// ----- analytics: a few anonymous-to-others usage events, readable only through the owner dashboard -----
+function logEvent(name, props) {
+  try { if (typeof SB !== 'undefined' && SB && ME && MYPROF) SB.from('app_events').insert({ user_id: ME.id, name, props: props || null }).then(() => { }, () => { }); } catch (e) { }
+}
 // ---------- community: lobby (Play / Friends / Players), open games, quick match, watching, chat ----------
 const LENS = [[0, '1 game'], [3, '3 pts'], [5, '5 pts'], [7, '7 pts'], [11, '11 pts']];
 const lenTxt = n => n ? `${n}-point match` : 'One game';
@@ -21,6 +25,7 @@ function trackPresence() {
 function startCommunity() {
   clearInterval(NET.beat);
   SB.rpc('touch');
+  logEvent('app_open', { standalone: !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches) });
   NET.beat = setInterval(() => { if (!document.hidden && ME) SB.rpc('touch'); }, 45000);
   NET.seatSub = SB.channel('seats')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'open_seats' }, e => onSeatChange(e))
@@ -108,7 +113,7 @@ async function seatTaken(seat) {
   await openOnlineGame(seat.game_id);
 }
 async function postSeat(kind, len, rated) {
-  NET.quickLen = len;
+  NET.quickLen = len; logEvent(kind === 'quick' ? 'quick_match' : 'post_game', { len });
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'post_seat', kind, match_to: len, rated, seed: randSeed() } });
   if (error) { toast(await fnErr(error)); return; }
   if (data.game) { SFX.cube(); await openOnlineGame(data.game.id, data.game); return; }
@@ -122,6 +127,7 @@ async function postSeat(kind, len, rated) {
 async function cancelMySeat() { NET.mySeat = null; clearInterval(NET.seatPoll); await SB.rpc('cancel_seat'); loadSeats(); }
 async function takeSeat(id) {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { toast('Finish your current match first'); return; }
+  logEvent('take_game');
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'take_seat', seat_id: id, seed: randSeed() } });
   if (error) { toast(await fnErr(error)); loadSeats(); return; }
   SFX.cube(); await openOnlineGame(data.game.id, data.game);
@@ -268,6 +274,7 @@ async function shareMyLink() {
   const { data: code, error } = await SB.rpc('create_invite');
   if (error) { toast(errMsg(error)); return; }
   const link = `${location.origin}${location.pathname}?invite=${code}&add=${encodeURIComponent(MYPROF.username)}`;
+  logEvent('friend_link');
   const v = await modal('Your friend link', `<p>Anyone who opens it can add you. Members get a one-tap friend request to you. New people can join with it (up to 5, for 14 days) and start as your friend.</p><div class="linkbox">${esc(link)}</div>`, [{ label: 'Close', v: 0 }, { label: navigator.share ? 'Share' : 'Copy link', v: 1, cls: 'primary' }]);
   if (v === 1) { try { if (navigator.share) await navigator.share({ title: 'Play backgammon with me', text: `Add me on Shesh Besh: @${MYPROF.username}`, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { } }
 }
@@ -326,6 +333,7 @@ async function watchPlayer(id) {
 }
 async function openWatch(gameId) {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { toast('Finish your match first'); return; }
+  logEvent('watch');
   await openOnlineGame(gameId, null, true);
 }
 
@@ -368,6 +376,7 @@ async function sendChat(text) {
   if (!text || !ONLINE || ONLINE.spectator) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
+  logEvent('chat_sent');
   chatIncoming(data);
 }
 function bindChat() {

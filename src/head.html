@@ -277,6 +277,18 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* owner dashboard */
+#admin .ovBody{max-width:900px}
+.adGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.adTile{padding:12px;border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);display:flex;flex-direction:column}
+.adTile b{font-size:24px;font-weight:800}.adTile span{font-size:13px;color:var(--ink)}.adTile small{font-size:12px;color:var(--muted)}
+.adCard{padding:12px 14px}.adCT{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;gap:8px}.adCT span{font-size:12px;color:var(--muted)}
+.adChart{width:100%;height:100px;display:block}.adChart text{font-size:9px;fill:var(--muted)}
+.adRow{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.adRow:first-of-type{border-top:0}
+.adTable{overflow-x:auto;margin:0 -14px}.adTable table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
+.adTable th,.adTable td{padding:8px 10px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}.adTable th{color:var(--muted);font-weight:600;cursor:pointer}.adTable th.on{color:var(--gold)}
+.adTable td small{display:block;color:var(--muted);font-size:11px}
+.adminBtn{border:1px solid rgba(240,195,90,.35)!important;border-radius:14px;padding:14px!important;color:var(--gold)!important}
 /* luck card */
 .luckCard{margin-top:12px;padding:14px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line)}
 .lcHead{font-weight:700;font-size:16px;margin-bottom:10px}
@@ -339,6 +351,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="overlay screen" id="home"><div class="ovBody" id="homeBody"></div></div>
 <div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
 <div class="overlay screen" id="profile"><div class="ovBody" id="profileBody"></div></div>
+<div class="overlay screen" id="admin"><div class="ovBody" id="adminBody"></div></div>
 <nav id="tabbar" aria-label="Main"></nav>
 <div class="sheetW" id="chatWrap"><div class="sheetC chatC"><div class="chatHead"><b>Chat</b><button class="iconBtn" data-close="chatWrap" aria-label="Close chat">✕</button></div>
   <div id="chatList"></div><div class="chatQuick" id="chatQuick"></div>

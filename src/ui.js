@@ -263,6 +263,7 @@ function newGame(keepToken) {
   G = { s: newState(), phase: 'opening', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: Date.now().toString(36), opening: true, couldDouble: false };
   vis = buildVis(G.s);
   layoutAll(true); render(); save();
+  logEvent(settings.mode === 'pp' ? 'pp_game_start' : 'ai_game_start', settings.mode === 'ai' ? { level: settings.level } : null);
 }
 
 function beginMoving(p, d1, d2, cols) {
@@ -413,6 +414,7 @@ function endGame(w, type, dropped) {
   G.result = { winner: w, points: pts, type };
   G.phase = 'over';
   saveHistory();
+  if (settings.mode === 'ai') logEvent('ai_game_end', { level: settings.level, won: w === 0, points: pts });
   render(); save();
   if (settings.mode !== 'ai' || w === 0) SFX.win();
   checkUnlocks();
@@ -701,7 +703,7 @@ async function openReview(id) {
   const h = HIST.find(x => x.id === id);
   overlayOpen('review', true);
   if (!h) { $('revBody').innerHTML = `<p class="empty">No finished game to review yet.</p>`; return; }
-  RV.h = h; RV.idx = 0;
+  RV.h = h; RV.idx = 0; logEvent('review_open', { mode: h.mode });
   if (!h.an) {
     if (!h.rec || !h.rec.length) { $('revBody').innerHTML = `<p class="empty">This game has no moves to review.</p>`; return; }
     $('revBody').innerHTML = `<div class="prog"><div class="pbar"><i id="pfill"></i></div><p id="ptext">Analyzing every move with the engine…</p></div>`;
@@ -1320,7 +1322,7 @@ function renderResult() {
 }
 
 // ---------- screens & navigation (hash routes: #home #lobby #profile #stats #shop #game) ----------
-const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game'];
+const ROUTES = ['home', 'lobby', 'profile', 'stats', 'shop', 'game', 'admin'];
 let CUR = 'home';
 function go(name) {
   if (location.hash === '#' + name) showScreen(name);
@@ -1329,12 +1331,13 @@ function go(name) {
 function showScreen(name) {
   if (!ROUTES.includes(name)) name = 'home';
   CUR = name;
-  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop']) overlayOpen(s, s === name);
+  for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin']) overlayOpen(s, s === name);
   if (name === 'home') renderHome();
   else if (name === 'lobby') renderLobby();
   else if (name === 'profile') renderProfileScreen();
-  else if (name === 'stats') renderStats();
-  else if (name === 'shop') renderShop();
+  else if (name === 'stats') { renderStats(); logEvent('stats_open'); }
+  else if (name === 'shop') { renderShop(); logEvent('shop_open'); }
+  else if (name === 'admin') renderAdmin();
   else render();
   renderTabbar(name);
   if (name !== 'game') { const sc = $(name === 'home' ? 'homeBody' : name + 'Body'); if (sc) sc.scrollTop = 0; }
@@ -1437,6 +1440,7 @@ function renderProfileScreen() {
       <label class="toggle"><input type="checkbox" id="sAlerts" ${MYPROF.match_alerts ? 'checked' : ''}><span></span>Game alerts</label>
       <p class="mnote">Pop up when someone posts an open game while you're in the app.</p>
     </div></div>` : ''}
+    ${MYPROF && MYPROF.is_admin ? `<button class="listBtn adminBtn" id="sAdmin"><span>Owner dashboard</span>${icon('chev', 18)}</button>` : ''}
     <div class="sect"><h3>Account</h3><div class="card">
       ${ME ? `<p class="mnote">Signed in as ${esc(ME.email || '')}</p><button class="listBtn danger" id="sOut"><span>Sign out</span></button>` : onlineAvailable() ? `<button class="listBtn" id="sIn"><span>Sign in to play online</span>${icon('chev', 18)}</button>` : `<p class="mnote">Online accounts work in the installed app.</p>`}
     </div></div>
@@ -1476,6 +1480,7 @@ function renderProfileScreen() {
   $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
   if ($('sOut')) $('sOut').onclick = async () => { if (await modal('Sign out?', '<p>You can sign back in any time with your email and password.</p>', [{ label: 'Cancel', v: false }, { label: 'Sign out', v: true, cls: 'primary' }])) { await SB.auth.signOut(); go('home'); } };
   if ($('sIn')) $('sIn').onclick = () => openSignIn();
+  if ($('sAdmin')) $('sAdmin').onclick = () => go('admin');
   const setOnline = async (col, val, el) => {
     const { error } = await SB.from('profiles').update({ [col]: val }).eq('id', ME.id);
     if (error) { el.checked = !val; toast('Couldn\'t save. Try again.'); return; }
