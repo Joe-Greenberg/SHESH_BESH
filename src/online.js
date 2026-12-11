@@ -530,8 +530,8 @@ function pickLook(W, B) {
   return { look, by, note: myId => ['board', 'checkers'].map(c => `${name(c, look[c])} (${by[c].id === myId ? 'yours' : plain(by[c].display_name) + "'s"})`).join(' · ') };
 }
 async function loadMyUnlocks() {
-  const { data } = await SB.rpc('my_unlocks');
-  NET.myUnlocks = new Set(data || []);
+  const [{ data }, { data: g }] = await Promise.all([SB.rpc('my_unlocks'), SB.rpc('my_grants')]);
+  NET.myUnlocks = new Set(data || []); NET.myGrants = new Set(g || []);
   checkUnlocks();
   syncLook();
 }

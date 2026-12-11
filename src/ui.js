@@ -1178,7 +1178,8 @@ function unlockedKeys() {
   if (typeof NET !== 'undefined' && NET.myUnlocks) for (const k of NET.myUnlocks) got.add(k);
   return got;
 }
-function owns(cat, id) { const it = SHOP[cat][id]; return !!it && (it.free || unlockedKeys().has(it.unlock)); }
+const gifted = (cat, id) => typeof NET !== 'undefined' && NET.myGrants && NET.myGrants.has(cat + ':' + id);
+function owns(cat, id) { const it = SHOP[cat][id]; return !!it && (it.free || gifted(cat, id) || unlockedKeys().has(it.unlock)); }
 function checkUnlocks() {
   const got = unlockedKeys(), fresh = [];
   for (const cat in SHOP) for (const id in SHOP[cat]) { const it = SHOP[cat][id]; if (it.unlock && got.has(it.unlock) && !PROF.seen.includes(cat + ':' + id)) { PROF.seen.push(cat + ':' + id); fresh.push(it.name); } }
@@ -1207,8 +1208,8 @@ function renderShop() {
    <div class="shopGrid">${Object.keys(items).map(id => {
     const it = items[id], own = owns(shopTab, id), eq = PROF.equip[shopTab] === id;
     const tier = TIER[shopTab] ? TIER[shopTab][id] : null;
-    const verified = it.free || (typeof NET !== 'undefined' && NET.myUnlocks && NET.myUnlocks.has(it.unlock));
-    const onl = tier == null || !MYPROF ? '' : verified ? '<div class="onl ok">Shows to opponents</div>' : `<div class="onl">Online: ${esc(ONLINE_HINT[it.unlock] || '')}</div>`;
+    const verified = it.free || gifted(shopTab, id) || (typeof NET !== 'undefined' && NET.myUnlocks && NET.myUnlocks.has(it.unlock));
+    const onl = gifted(shopTab, id) ? '<div class="onl ok">🎁 Gifted to you</div>' : tier == null || !MYPROF ? '' : verified ? '<div class="onl ok">Shows to opponents</div>' : `<div class="onl">Online: ${esc(ONLINE_HINT[it.unlock] || '')}</div>`;
     return `<div class="sitem${own ? '' : ' locked'}">${itemThumb(shopTab, id)}<div class="sname2">${esc(it.name)}${tier != null ? ` <span class="tier t${tier}">${TIER_NAME[tier]}</span>` : ''}</div>${onl}
       ${eq ? `<div class="stag">Equipped</div>` : own ? `<button class="b small" data-equip="${id}">Equip</button>` : `<div class="lockline"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="7" width="10" height="8" rx="2" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> ${esc(it.hint)}</div><button class="b small premium" data-buy="${id}">Unlock $4,999.99/mo</button>`}</div>`;
   }).join('')}</div><p class="snote">Locked items unlock by playing. In online matches both players see the rarer board and checkers (ties go to the higher rating), and only looks earned in online games count there. The store is a joke: nothing here can actually be bought.</p>`;
