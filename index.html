@@ -277,6 +277,9 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* rolling while the server answers */
+#dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
+@keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
 /* inbox */
 .bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
 .screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}
@@ -2052,7 +2055,7 @@ function done() {
 }
 
 function doRoll() {
-  if (ONLINE) { if (G.phase === 'preroll' && G.turn === 0) onlineAct('roll'); return; }
+  if (ONLINE) { if (G.phase === 'preroll' && G.turn === 0 && !ONLINE.busy) { rollAnim(); $('dicebox').classList.add('waiting'); onlineAct('roll').finally(() => $('dicebox').classList.remove('waiting')); } return; }
   if (G.phase === 'opening') {
     const a = rollDie(), b = rollDie();
     G.dice = [a, b]; G.diceCols = [0, 1];
@@ -2369,6 +2372,8 @@ function analyzeEntry(h, onProgress) {
   const st = { listeners: onProgress ? [onProgress] : [] };
   st.p = (async () => {
     if (!await engineOK()) throw new Error('engine unavailable');
+    // background reviews wait until a live online match is over, so they never compete with play
+    if (!onProgress) while (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') await sleep(3000);
     const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
     if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
@@ -3529,7 +3534,10 @@ async function openOnlineGame(gameId, game, spectator) {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` }, e => { if (ONLINE && e.new.id === ONLINE.game.id && e.new.version > ONLINE.version) applyServer(e.new, true); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_messages', filter: `game_id=eq.${game.id}` }, e => chatIncoming(e.new))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cancel_requests', filter: `game_id=eq.${game.id}` }, e => onCancelRequest(e.new))
-    .subscribe();
+    .subscribe(st => { if (ONLINE) ONLINE.live = st === 'SUBSCRIBED'; });
+  // safety net: if live updates drop, check the server every few seconds (fast when live is down)
+  clearInterval(NET.gamePoll);
+  NET.gamePoll = setInterval(() => pollGame(), 2500);
   chatInit(); trackPresence();
   if (!spectator && game.status === 'active') SB.from('cancel_requests').select('*').eq('game_id', game.id).maybeSingle().then(({ data }) => { if (data) onCancelRequest(data); });
   if (spectator) toast(`Watching ${W.display_name} vs ${B.display_name}`);
@@ -3688,6 +3696,7 @@ async function resignOnline() {
 }
 function leaveOnline() {
   if (NET.gameSub) { SB.removeChannel(NET.gameSub); NET.gameSub = null; }
+  clearInterval(NET.gamePoll);
   ONLINE = null; settings.mode = 'ai';
   if (LOOK) { LOOK = null; applyTheme(); }
   if ($('chatBtn')) $('chatBtn').hidden = true;
@@ -3807,6 +3816,25 @@ function matchCancelled(game) {
   $('modalWrap').classList.remove('open');
   leaveOnline(); go('lobby');
   modal('Match cancelled', '<p>Both players agreed. The match doesn\'t count toward ratings, records or stats.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+}
+
+let pollN = 0;
+async function pollGame() {
+  if (!ONLINE || document.hidden || ONLINE.busy) return;
+  pollN++;
+  // when live updates are working, only double-check every ~10s; otherwise every tick
+  if (ONLINE.live && pollN % 4) return;
+  const { data } = await SB.from('games').select('version,status').eq('id', ONLINE.game.id).maybeSingle();
+  if (!ONLINE || !data) return;
+  if (data.version > ONLINE.version || (data.status !== ONLINE.game.status)) {
+    const { data: g } = await SB.from('games').select('*').eq('id', ONLINE.game.id).single();
+    if (ONLINE && g && g.version > ONLINE.version) applyServer(g, true);
+  }
+  if (!ONLINE.live && ONLINE.chat) {
+    const last = ONLINE.chat.length ? ONLINE.chat[ONLINE.chat.length - 1].id : 0;
+    const { data: msgs } = await SB.from('game_messages').select('*').eq('game_id', ONLINE.game.id).gt('id', last).order('id');
+    for (const m of msgs || []) chatIncoming(m);
+  }
 }
 
 // ----- analytics: a few anonymous-to-others usage events, readable only through the owner dashboard -----

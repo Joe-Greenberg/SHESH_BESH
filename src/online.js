@@ -298,7 +298,10 @@ async function openOnlineGame(gameId, game, spectator) {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` }, e => { if (ONLINE && e.new.id === ONLINE.game.id && e.new.version > ONLINE.version) applyServer(e.new, true); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_messages', filter: `game_id=eq.${game.id}` }, e => chatIncoming(e.new))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cancel_requests', filter: `game_id=eq.${game.id}` }, e => onCancelRequest(e.new))
-    .subscribe();
+    .subscribe(st => { if (ONLINE) ONLINE.live = st === 'SUBSCRIBED'; });
+  // safety net: if live updates drop, check the server every few seconds (fast when live is down)
+  clearInterval(NET.gamePoll);
+  NET.gamePoll = setInterval(() => pollGame(), 2500);
   chatInit(); trackPresence();
   if (!spectator && game.status === 'active') SB.from('cancel_requests').select('*').eq('game_id', game.id).maybeSingle().then(({ data }) => { if (data) onCancelRequest(data); });
   if (spectator) toast(`Watching ${W.display_name} vs ${B.display_name}`);
@@ -457,6 +460,7 @@ async function resignOnline() {
 }
 function leaveOnline() {
   if (NET.gameSub) { SB.removeChannel(NET.gameSub); NET.gameSub = null; }
+  clearInterval(NET.gamePoll);
   ONLINE = null; settings.mode = 'ai';
   if (LOOK) { LOOK = null; applyTheme(); }
   if ($('chatBtn')) $('chatBtn').hidden = true;
@@ -576,4 +580,23 @@ function matchCancelled(game) {
   $('modalWrap').classList.remove('open');
   leaveOnline(); go('lobby');
   modal('Match cancelled', '<p>Both players agreed. The match doesn\'t count toward ratings, records or stats.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+}
+
+let pollN = 0;
+async function pollGame() {
+  if (!ONLINE || document.hidden || ONLINE.busy) return;
+  pollN++;
+  // when live updates are working, only double-check every ~10s; otherwise every tick
+  if (ONLINE.live && pollN % 4) return;
+  const { data } = await SB.from('games').select('version,status').eq('id', ONLINE.game.id).maybeSingle();
+  if (!ONLINE || !data) return;
+  if (data.version > ONLINE.version || (data.status !== ONLINE.game.status)) {
+    const { data: g } = await SB.from('games').select('*').eq('id', ONLINE.game.id).single();
+    if (ONLINE && g && g.version > ONLINE.version) applyServer(g, true);
+  }
+  if (!ONLINE.live && ONLINE.chat) {
+    const last = ONLINE.chat.length ? ONLINE.chat[ONLINE.chat.length - 1].id : 0;
+    const { data: msgs } = await SB.from('game_messages').select('*').eq('game_id', ONLINE.game.id).gt('id', last).order('id');
+    for (const m of msgs || []) chatIncoming(m);
+  }
 }

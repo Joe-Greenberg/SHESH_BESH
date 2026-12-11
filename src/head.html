@@ -277,6 +277,9 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 #statsBody>h3,#shopBody>h3{margin:4px}
 .rcard,#modal,.sheetC{font-family:inherit}
 
+/* rolling while the server answers */
+#dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
+@keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
 /* inbox */
 .bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
 .screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}

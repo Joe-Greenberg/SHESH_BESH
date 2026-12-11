@@ -369,7 +369,7 @@ function done() {
 }
 
 function doRoll() {
-  if (ONLINE) { if (G.phase === 'preroll' && G.turn === 0) onlineAct('roll'); return; }
+  if (ONLINE) { if (G.phase === 'preroll' && G.turn === 0 && !ONLINE.busy) { rollAnim(); $('dicebox').classList.add('waiting'); onlineAct('roll').finally(() => $('dicebox').classList.remove('waiting')); } return; }
   if (G.phase === 'opening') {
     const a = rollDie(), b = rollDie();
     G.dice = [a, b]; G.diceCols = [0, 1];
@@ -686,6 +686,8 @@ function analyzeEntry(h, onProgress) {
   const st = { listeners: onProgress ? [onProgress] : [] };
   st.p = (async () => {
     if (!await engineOK()) throw new Error('engine unavailable');
+    // background reviews wait until a live online match is over, so they never compete with play
+    if (!onProgress) while (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') await sleep(3000);
     const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
     if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });

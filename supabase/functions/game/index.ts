@@ -15,7 +15,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    const { data: { user }, error } = await admin.auth.getUser(jwt);
+    // verify the sign-in token locally (signing keys are cached), instead of a round trip to the auth server
+    const { data: claims, error } = await admin.auth.getClaims(jwt);
+    const user = claims && claims.claims && claims.claims.sub ? { id: claims.claims.sub as string } : null;
     if (error || !user) throw new HttpError(401, 'Not signed in');
     const body = await req.json();
     if (body.action === 'accept') return json(await accept(user.id, body));
@@ -54,6 +56,7 @@ async function createGame(white: string, black: string, matchTo: number, rated: 
 
 async function accept(uid: string, body: any) {
   if (!validSeed(body.seed)) throw new HttpError(400, 'Invalid seed');
+  if (!await isMember(uid)) throw new HttpError(403, 'Not a member');
   const { data: ch } = await admin.from('challenges').update({ status: 'accepted' })
     .eq('id', body.challenge_id).eq('to_user', uid).eq('status', 'pending').gt('expires_at', new Date().toISOString())
     .select().maybeSingle();
@@ -75,7 +78,7 @@ async function gameFromSeat(seat: any, uid: string, seed: string) {
   return game;
 }
 async function isMember(uid: string) {
-  const { data } = await admin.from('profiles').select('id').eq('id', uid).maybeSingle();
+  const { data } = await admin.from('profiles').select('id').eq('id', uid).eq('banned', false).maybeSingle();
   return !!data;
 }
 
@@ -111,13 +114,15 @@ async function takeSeat(uid: string, body: any) {
 }
 
 async function play(uid: string, body: any) {
-  const { data: game } = await admin.from('games').select(PUBLIC_COLS).eq('id', body.game_id).maybeSingle();
-  if (!game) throw new HttpError(404, 'Game not found');
+  const [{ data: game }, { data: sec }] = await Promise.all([
+    admin.from('games').select(PUBLIC_COLS).eq('id', body.game_id).maybeSingle(),
+    admin.from('game_secrets').select('server_seed').eq('game_id', body.game_id).maybeSingle(),
+  ]);
+  if (!game || !sec) throw new HttpError(404, 'Game not found');
   const p = uid === game.white ? 0 : uid === game.black ? 1 : -1;
   if (p < 0) throw new HttpError(403, 'Not your game');
   if (game.status !== 'active') throw new HttpError(409, 'This game is over', { game });
   if (body.version !== game.version) throw new HttpError(409, 'Out of date', { game });
-  const { data: sec } = await admin.from('game_secrets').select('server_seed').eq('game_id', game.id).single();
   const st: any = game.state;
   const events: any[] = [];
   await act(st, p, body.action, { moves: body.moves, match: !!body.match }, { roll: () => fairDice(sec!.server_seed, game.id, game.client_seeds, st.rollN++), events });
@@ -130,8 +135,13 @@ async function play(uid: string, body: any) {
     const { data: cur } = await admin.from('games').select(PUBLIC_COLS).eq('id', game.id).single();
     throw new HttpError(409, 'Out of date', { game: cur });
   }
-  if (rows.length) await admin.from('game_events').insert(rows);
-  if (over) await finishMatch(upd);
+  // answer the player right away and write the move log just after (the match's last move waits, for ratings)
+  const after = (async () => {
+    if (rows.length) await admin.from('game_events').insert(rows);
+    if (over) await finishMatch(upd);
+  })();
+  // @ts-ignore EdgeRuntime is provided by Supabase's runtime
+  if (!over && typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(after); else await after;
   return { game: upd };
 }
 
