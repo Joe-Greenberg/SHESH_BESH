@@ -160,7 +160,7 @@ async function startNet() {
     .subscribe();
   const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (pend && pend[0]) onChallenge(pend[0], 'in');
-  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { });
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { });
 }
 function teardownNet() {
   stopCommunity();
@@ -169,7 +169,7 @@ function teardownNet() {
 async function loadFriends() {
   const { data: fr } = await SB.from('friendships').select('*');
   const ids = (fr || []).map(f => f.a === ME.id ? f.b : f.a);
-  const { data: ps } = ids.length ? await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private').in('id', ids) : { data: [] };
+  const { data: ps } = ids.length ? await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private,equip').in('id', ids) : { data: [] };
   for (const p of ps || []) NET.profiles[p.id] = p;
   NET.friends = (fr || []).filter(f => f.status === 'accepted').map(f => NET.profiles[f.a === ME.id ? f.b : f.a]).filter(Boolean);
   NET.pending = (fr || []).filter(f => f.status === 'pending' && f.requested_by !== ME.id).map(f => NET.profiles[f.requested_by]).filter(Boolean);
@@ -177,7 +177,7 @@ async function loadFriends() {
 }
 async function getProfile(id) {
   if (NET.profiles[id]) return NET.profiles[id];
-  const { data } = await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private').eq('id', id).maybeSingle();
+  const { data } = await SB.from('profiles').select('id,username,display_name,avatar,rating,rated_games,wins,losses,last_seen,private,equip').eq('id', id).maybeSingle();
   if (data) NET.profiles[id] = data;
   return data;
 }
@@ -290,6 +290,7 @@ async function openOnlineGame(gameId, game, spectator) {
   settings.mode = 'online';
   if (NET.gameSub) SB.removeChannel(NET.gameSub);
   ONLINE = { game, me, opp, white: W, spectator, version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
+  const look = pickLook(W, B); LOOK = look.look; applyTheme();
   G = { s: newState(), phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
   applyServer(game, false);
   overlayOpen('review', false); go('game');
@@ -299,7 +300,7 @@ async function openOnlineGame(gameId, game, spectator) {
     .subscribe();
   chatInit(); trackPresence();
   if (spectator) toast(`Watching ${W.display_name} vs ${B.display_name}`);
-  else toast(`${me === game.state.turn ? 'You go' : opp.display_name + ' goes'} first`);
+  else toast(`${me === game.state.turn ? 'You go' : opp.display_name + ' goes'} first · ${look.note(ME.id)}`);
 }
 async function applyServer(game, animate) {
   const L = localView(game, ONLINE.me), prevVersion = ONLINE.version;
@@ -421,7 +422,7 @@ async function fairDiceC(seed, gid, seeds, n) {
 }
 async function finishOnlineMatch() {
   if (ONLINE.finished) return; ONLINE.finished = true;
-  NET.cards = {};
+  NET.cards = {}; setTimeout(() => loadMyUnlocks().catch(() => { }), 4000);
   trackPresence();
   if (ONLINE.spectator) { render(); return; }
   await syncOnlineHistory();
@@ -454,6 +455,7 @@ async function resignOnline() {
 function leaveOnline() {
   if (NET.gameSub) { SB.removeChannel(NET.gameSub); NET.gameSub = null; }
   ONLINE = null; settings.mode = 'ai';
+  if (LOOK) { LOOK = null; applyTheme(); }
   if ($('chatBtn')) $('chatBtn').hidden = true;
   $('chatWrap').classList.remove('open');
   trackPresence(); loadGames();
@@ -512,4 +514,29 @@ async function repairOnlineHistory() {
   }
   storeHistory();
   pendingAnalyses();
+}
+
+// ----- shared look for online matches: rarer item wins, ties go to the higher-rated player -----
+function pickLook(W, B) {
+  const look = {}, by = {};
+  for (const cat of ['board', 'checkers']) {
+    const def = cat === 'board' ? 'walnut' : 'classic';
+    const a = (W.equip && W.equip[cat]) || def, b = (B.equip && B.equip[cat]) || def;
+    const ta = TIER[cat][a] ?? 0, tb = TIER[cat][b] ?? 0;
+    const winW = ta !== tb ? ta > tb : Number(W.rating) >= Number(B.rating);
+    look[cat] = winW ? a : b; by[cat] = winW ? W : B;
+  }
+  const name = (cat, id) => (cat === 'board' ? BOARDS : CHECKERS)[id] ? (cat === 'board' ? BOARDS : CHECKERS)[id].name : id;
+  return { look, by, note: myId => ['board', 'checkers'].map(c => `${name(c, look[c])} (${by[c].id === myId ? 'yours' : plain(by[c].display_name) + "'s"})`).join(' · ') };
+}
+async function loadMyUnlocks() {
+  const { data } = await SB.rpc('my_unlocks');
+  NET.myUnlocks = new Set(data || []);
+  checkUnlocks();
+  syncLook();
+}
+async function syncLook() {
+  if (!SB || !ME || !MYPROF) return;
+  const { data } = await SB.rpc('set_equip', { p_board: PROF.equip.board, p_checkers: PROF.equip.checkers });
+  if (data) MYPROF.equip = data;
 }

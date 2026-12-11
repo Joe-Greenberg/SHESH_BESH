@@ -82,7 +82,7 @@ function buildBoard() {
   h += `<g id="hlLayer"></g><g id="ckLayer">`;
   for (let id = 0; id < 30; id++) {
     const b = id >= 15;
-    h += `<g class="ck" id="ck${id}"><g class="ci">${checkerShape(PROF.equip.checkers, b ? 1 : 0, 'cg')}</g></g>`;
+    h += `<g class="ck" id="ck${id}"><g class="ci">${checkerShape(EQ('checkers'), b ? 1 : 0, 'cg')}</g></g>`;
   }
   h += `</g><g id="ovLayer"></g>`;
   h += `<g id="cube" style="transition:transform .35s cubic-bezier(.3,.7,.3,1)">${cubeSVG(64)}</g>`;
@@ -263,6 +263,7 @@ function newGame(keepToken) {
   if (ONLINE) leaveOnline();
   token++;
   G = { s: newState(), phase: 'opening', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: Date.now().toString(36), opening: true, couldDouble: false };
+  if (LOOK && !ONLINE) { LOOK = null; buildBoard(); }
   vis = buildVis(G.s);
   layoutAll(true); render(); save();
   logEvent(settings.mode === 'pp' ? 'pp_game_start' : 'ai_game_start', settings.mode === 'ai' ? { level: settings.level } : null);
@@ -558,7 +559,7 @@ function arrowsSVG(s0, p, moves, color, dash) {
   return h;
 }
 function checkerSVG(x, y, black, slab) {
-  return `<g transform="translate(${x},${y}) scale(1,${slab ? 0.3 : 1})">${checkerShape(PROF.equip.checkers, black ? 1 : 0, 'cg')}</g>`;
+  return `<g transform="translate(${x},${y}) scale(1,${slab ? 0.3 : 1})">${checkerShape(EQ('checkers'), black ? 1 : 0, 'cg')}</g>`;
 }
 let staticBoardN = 0;
 function staticBoard(s, opt) {
@@ -943,6 +944,7 @@ const BOARDS = {
   gold: { name: 'Gold leaf', frame: ['#e7c45a', '#7a5714'], felt: ['#191512', '#0e0b09'], pa: '#d9b443', pb: '#6e5620', bar: '#2a2116', tray: '#201910', shine: true, noise: .06, unlock: 'strong3', hint: 'Beat the Strong computer 3 times' },
   neon: { name: 'Neon arcade', frame: ['#1a0b33', '#06020f'], felt: ['#0b0618', '#07030f'], pa: '#18e7ff', pb: '#ff2bd6', bar: '#05020b', tray: '#05020b', neon: true, unlock: 'games10', hint: 'Play 10 games' },
   kitchen: { name: "Grandpa's kitchen table", frame: ['#c9a27a', '#8a6643'], felt: ['#f7efe2', '#efe3cf'], pa: '#f3d9a6', pb: '#2f6f3e', bar: '#a3794f', tray: '#9b7149', cloth: true, grain: '#e0bd92', unlock: 'loss5', hint: 'Lose 5 games (consolation prize)' },
+  brighton: { name: 'Brighton', frame: ['#2e5580', '#1b3552'], felt: ['#244a72', '#1d3f63'], pa: '#52c5b6', pb: '#e8f6f4', bar: '#173250', tray: '#183553', trim: '#52c5b6', brighton: true, unlock: 'brighton', hint: 'Founder edition' },
   casino: { name: 'High roller', frame: ['#6b1219', '#2b0508'], felt: ['#10603a', '#0a4527'], pa: '#f1e2b0', pb: '#151515', bar: '#3a080c', tray: '#2b0508', trim: '#d4af37', noise: .08, unlock: 'cube8', hint: 'Win a game with the cube at 8 or more' },
 };
 const CHECKERS = {
@@ -970,7 +972,14 @@ const PKEY = 'bg-profile-v1';
 let PROF = { name: 'Player', avatar: { a: 'fox' }, guest: { name: 'Guest', avatar: { a: 'owl' } }, equip: { board: 'walnut', checkers: 'classic', dice: 'classic', cube: 'classic' }, seen: [], sound: false };
 function loadProfile() { try { const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (p) PROF = Object.assign(PROF, p, { equip: Object.assign(PROF.equip, p.equip || {}) }); } catch (e) { } }
 function saveProfile() { try { localStorage.setItem(PKEY, JSON.stringify(PROF)); } catch (e) { toast('Couldn\'t save: storage full'); } }
-const curBoard = () => BOARDS[PROF.equip.board] || BOARDS.walnut;
+// in an online match both players see the same board and checkers (see pickLook); LOOK holds that override
+let LOOK = null;
+const EQ = cat => (LOOK && LOOK[cat]) || PROF.equip[cat];
+const curBoard = () => BOARDS[EQ('board')] || BOARDS.walnut;
+// rarity: 0 common, 1 rare, 2 epic, 3 legendary
+const TIER = { board: { walnut: 0, tournament: 0, midnight: 0, neon: 1, marble: 1, kitchen: 1, gold: 2, casino: 3, brighton: 4 }, checkers: { classic: 0, ruby: 0, ducks: 1, chips: 1, gold: 1, caps: 2, diamond: 3 } };
+const TIER_NAME = ['Common', 'Rare', 'Epic', 'Legendary', 'Founder'];
+const ONLINE_HINT = { wins5: 'Win 5 online games', strong3: 'Win 3 online matches', games10: 'Play 10 online games', loss5: 'Lose 5 online games', cube8: 'Win an online game with the cube at 8+', gammon: 'Win a gammon online', bg: 'Win a backgammon online', takewin: 'Take a double online and win that game', acc80: '80+ accuracy in an online game', blunder3: '3 blunders in one online game', brighton: 'Owner only' };
 
 // ---------- drawing helpers ----------
 function seeded(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -1014,7 +1023,7 @@ function checkerShape(setId, side, pfx) {
 // board base with theme
 function boardBaseThemed(T) {
   T = T || curBoard();
-  let h = `<defs>${checkerDefs(PROF.equip.checkers, 'cg')}
+  let h = `<defs>${checkerDefs(EQ('checkers'), 'cg')}
   <linearGradient id="felt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.felt[0]}"/><stop offset=".5" stop-color="${T.felt[1]}"/><stop offset="1" stop-color="${T.felt[0]}"/></linearGradient>
   <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.frame[0]}"/><stop offset="1" stop-color="${T.frame[1]}"/></linearGradient>
   <linearGradient id="ptsh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
@@ -1030,6 +1039,7 @@ function boardBaseThemed(T) {
     h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="${T.cloth ? 'url(#cloth)' : 'url(#felt)'}"/>`;
     if (T.noise && noiseURL()) h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="url(#noise)" opacity="${T.noise}"/>`;
     h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>`;
+    if (T.brighton) h += brightonMark(x + 3 * C, H / 2, 0.17, 0.35);
   }
   h += `<rect x="${M + 6 * C + 3}" y="${M}" width="${C - 6}" height="${H - 2 * M}" rx="3" fill="${T.bar}"/>`;
   h += `<rect x="${M + 13 * C + TG}" y="${M}" width="${C}" height="${H - 2 * M}" rx="6" fill="${T.tray}"/>`;
@@ -1042,6 +1052,12 @@ function boardBaseThemed(T) {
     else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
   }
   return h;
+}
+// the Brighton heart mark, centred at (cx, cy)
+function brightonMark(cx, cy, scale, opacity) {
+  return `<g transform="translate(${cx},${cy}) scale(${scale}) translate(-210,-210)" opacity="${opacity}" fill="none" stroke-linecap="butt">
+    <path d="M230 148A82 82 0 0 0 66 148L66 355L255 355" stroke="#52c5b6" stroke-width="48"/>
+    <path d="M255 355L272 355A82 82 0 0 0 272 190L190 190A40 40 0 1 0 230 230L230 190" stroke="#93dbd5" stroke-width="48"/></g>`;
 }
 function cubeSVG(txt) {
   const gold = PROF.equip.cube === 'gold';
@@ -1155,6 +1171,7 @@ function unlockedKeys() {
     if (s && s[0].counts.blunder >= 3) got.add('blunder3');
     if ((h.rec || []).filter(e => e.t === 'turn' && e.p === 0 && e.dice[0] === 6 && e.dice[1] === 6).length >= 3) got.add('sixes3');
   }
+  if (typeof NET !== 'undefined' && NET.myUnlocks) for (const k of NET.myUnlocks) got.add(k);
   return got;
 }
 function owns(cat, id) { const it = SHOP[cat][id]; return !!it && (it.free || unlockedKeys().has(it.unlock)); }
@@ -1168,8 +1185,8 @@ function checkUnlocks() {
 let shopTab = 'board';
 function itemThumb(cat, id) {
   if (cat === 'board') {
-    const T = BOARDS[id], save = PROF.equip.board;
-    PROF.equip.board = id; let b = boardBaseThemed(T); PROF.equip.board = save;
+    const T = BOARDS[id], save = PROF.equip.board, sl = LOOK;
+    PROF.equip.board = id; LOOK = null; let b = boardBaseThemed(T); PROF.equip.board = save; LOOK = sl;
     const n = ++staticBoardN;
     b = b.replace(/id="(\w+)"/g, `id="$1_${id}_${n}"`).replace(/url\(#(\w+)\)/g, `url(#$1_${id}_${n})`);
     return `<svg viewBox="${M + 7 * C - 6} 0 ${6 * C + 12} ${H / 2 + 20}" class="thumb">${b}</svg>`;
@@ -1185,13 +1202,16 @@ function renderShop() {
   $('shopBody').innerHTML = `<div class="screenHead"><h2>Shop</h2></div><div class="seg" id="shopTabs">${cats.map(([k, l]) => `<button data-v="${k}" class="${k === shopTab ? 'on' : ''}">${l}</button>`).join('')}</div>
    <div class="shopGrid">${Object.keys(items).map(id => {
     const it = items[id], own = owns(shopTab, id), eq = PROF.equip[shopTab] === id;
-    return `<div class="sitem${own ? '' : ' locked'}">${itemThumb(shopTab, id)}<div class="sname2">${esc(it.name)}</div>
+    const tier = TIER[shopTab] ? TIER[shopTab][id] : null;
+    const verified = it.free || (typeof NET !== 'undefined' && NET.myUnlocks && NET.myUnlocks.has(it.unlock));
+    const onl = tier == null || !MYPROF ? '' : verified ? '<div class="onl ok">Shows to opponents</div>' : `<div class="onl">Online: ${esc(ONLINE_HINT[it.unlock] || '')}</div>`;
+    return `<div class="sitem${own ? '' : ' locked'}">${itemThumb(shopTab, id)}<div class="sname2">${esc(it.name)}${tier != null ? ` <span class="tier t${tier}">${TIER_NAME[tier]}</span>` : ''}</div>${onl}
       ${eq ? `<div class="stag">Equipped</div>` : own ? `<button class="b small" data-equip="${id}">Equip</button>` : `<div class="lockline"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="7" width="10" height="8" rx="2" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> ${esc(it.hint)}</div><button class="b small premium" data-buy="${id}">Unlock $4,999.99/mo</button>`}</div>`;
-  }).join('')}</div><p class="snote">Locked items unlock by playing. The store is a joke: nothing here can actually be bought.</p>`;
+  }).join('')}</div><p class="snote">Locked items unlock by playing. In online matches both players see the rarer board and checkers (ties go to the higher rating), and only looks earned in online games count there. The store is a joke: nothing here can actually be bought.</p>`;
   $('shopTabs').onclick = e => { const v = e.target.dataset.v; if (v) openShop(v); };
   $('shopBody').querySelector('.shopGrid').onclick = e => {
     const eqb = e.target.closest('[data-equip]'), buy = e.target.closest('[data-buy]');
-    if (eqb) { PROF.equip[shopTab] = eqb.dataset.equip; saveProfile(); applyTheme(); openShop(); toast('Equipped'); }
+    if (eqb) { PROF.equip[shopTab] = eqb.dataset.equip; saveProfile(); applyTheme(); openShop(); toast('Equipped'); if (typeof syncLook === 'function') syncLook(); }
     if (buy) paywall(shopTab, buy.dataset.buy);
   };
 }
