@@ -62,6 +62,16 @@ Deno.serve(async (req) => {
       else if (st.phase === 'offer' && st.offerFrom === p) body = `${my} doubles to ${st.cube.v * 2}. Take or drop?`;
       else if ((st.phase === 'preroll' || st.phase === 'moving') && st.turn === 1 - p) body = `Your turn vs ${my}.`;
       if (!body) return json({ sent: 0 });
+      if (g.status !== 'finished') {
+        // only nudge someone who has stepped away: skip if they made a move in the last 45 seconds,
+        // and send at most one turn alert per game every 10 minutes
+        const { data: lastOpp } = await admin.from('game_events').select('created_at').eq('game_id', g.id).eq('player', 1 - p).order('seq', { ascending: false }).limit(1).maybeSingle();
+        if (lastOpp && Date.now() - new Date(lastOpp.created_at).getTime() < 45000) return json({ sent: 0, reason: 'active' });
+        const tag = 'turn-' + g.id;
+        const { data: logRow } = await admin.from('push_log').select('sent_at').eq('user_id', opp).eq('tag', tag).maybeSingle();
+        if (logRow && Date.now() - new Date(logRow.sent_at).getTime() < 600000) return json({ sent: 0, reason: 'recent' });
+        await admin.from('push_log').upsert({ user_id: opp, tag, sent_at: new Date().toISOString() });
+      }
       return json({ sent: await sendTo([opp], { title: 'Shesh Besh', body, url: `/?game=${g.id}`, tag: 'g-' + g.id }) });
     }
     if (b.type === 'challenge') {
@@ -87,7 +97,11 @@ Deno.serve(async (req) => {
       if (!m || m.user_id !== me || Date.now() - new Date(m.created_at).getTime() > 60000) return json({ sent: 0 });
       const { data: g } = await admin.from('games').select('white,black').eq('id', m.game_id).maybeSingle();
       if (!g) return json({ sent: 0 });
-      return json({ sent: await sendTo([me === g.white ? g.black : g.white], { title: my, body: m.body.slice(0, 120), url: `/?game=${m.game_id}`, tag: 'chat-' + m.game_id }) });
+      const to = me === g.white ? g.black : g.white, ctag = 'chat-' + m.game_id;
+      const { data: cl } = await admin.from('push_log').select('sent_at').eq('user_id', to).eq('tag', ctag).maybeSingle();
+      if (cl && Date.now() - new Date(cl.sent_at).getTime() < 120000) return json({ sent: 0, reason: 'recent' });
+      await admin.from('push_log').upsert({ user_id: to, tag: ctag, sent_at: new Date().toISOString() });
+      return json({ sent: await sendTo([to], { title: my, body: m.body.slice(0, 120), url: `/?game=${m.game_id}`, tag: 'chat-' + m.game_id }) });
     }
     if (b.type === 'seat') {
       const { data: s } = await admin.from('open_seats').select('user_id,match_to,status,kind').eq('id', b.seat_id).maybeSingle();
