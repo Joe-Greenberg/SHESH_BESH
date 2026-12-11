@@ -36,35 +36,44 @@ const AN = (() => {
   // features for plain-language reasons (from mover's view, board after move, mover = b[1])
   function features(bA) {
     const me = bA[1], op = bA[0];
-    let blots = 0, homePts = [], made = [], back = 0, off = 15, opBar = op[24];
+    let blots = 0, made = [], back = 0, off = 15, opBar = op[24], stack = 0, prime = 0, run = 0, homeMade = 0, anchors = 0, homeBlots = 0;
     for (let i = 0; i < 24; i++) {
       off -= me[i];
-      if (me[i] === 1) blots++;
-      if (me[i] >= 2) made.push(i + 1);
+      if (me[i] === 1) { blots++; if (i < 6) homeBlots++; }
+      if (me[i] >= 2) { made.push(i + 1); run++; prime = Math.max(prime, run); if (i < 6) homeMade++; if (i >= 18) anchors++; } else run = 0;
       if (i >= 18) back += me[i];
+      if (i < 12) stack = Math.max(stack, me[i]);
     }
     off -= me[24]; back += me[24];
     let shots = 0;
     const sb = G.swapB(bA);
     if (G.classify(sb) >= G.C.CLASS_CRASHED) shots = Math.round(G.shotsFor(sb) * 36);
-    let myPip = 0; for (let i = 0; i < 25; i++) myPip += me[i] * (i + 1);
-    return { blots, made, back, off, opBar, shots, myPip, contact: G.classify(sb) >= G.C.CLASS_CRASHED };
+    let myPip = 0, opPip = 0; for (let i = 0; i < 25; i++) { myPip += me[i] * (i + 1); opPip += op[i] * (i + 1); }
+    return { blots, made, back, off, opBar, shots, myPip, opPip, stack, prime, homeMade, anchors, homeBlots, contact: G.classify(sb) >= G.C.CLASS_CRASHED };
   }
   const ptName = n => n === 7 ? 'bar point' : n === 25 ? 'bar' : `${n}-point`;
-  function reasons(fp, fb) {
+  const pcx = x => Math.round(x * 100) + '%';
+  // plain-language coaching: what the better move does that the played one doesn't. fp = played, fb = best, op/ob = outcome odds
+  function reasons(fp, fb, op, ob) {
     const out = [];
-    if (fb.opBar > fp.opBar) out.push(fb.opBar - fp.opBar > 1 ? 'The better move hits two checkers.' : 'The better move hits a checker, sending it back.');
-    else if (fp.opBar > fb.opBar) out.push('Your hit wasn\'t worth the risk here; the better move plays safer or builds instead.');
+    if (fb.opBar > fp.opBar) out.push(fb.opBar - fp.opBar > 1 ? 'You missed a double hit: the better move sends two checkers back.' : 'You missed a hit. Sending a checker back costs your opponent pips and tempo, and they have to come in before doing anything else.');
+    else if (fp.opBar > fb.opBar) out.push(`The hit wasn't worth it here. It leaves you exposed${fp.shots ? ` (${fp.shots} of 36 rolls hit you back)` : ''}, while the better move builds or stays safe.`);
     const newB = fb.made.filter(x => x <= 8 && !fp.made.includes(x)).sort((a, b) => Math.abs(a - 5) - Math.abs(b - 5));
-    if (newB.length) out.push(`The better move makes your ${ptName(newB[0])}${newB[0] === 5 ? ', the most valuable point on the board' : newB[0] === 4 || newB[0] === 7 ? ', a key blocking point' : ''}.`);
-    const lostP = fp.made.length < fb.made.length && !newB.length;
-    if (fp.contact && fp.shots - fb.shots >= 4) out.push(`Your move leaves ${fp.shots} of 36 rolls that hit you; the better move leaves ${fb.shots}.`);
+    if (newB.length) out.push(`The better move makes your ${ptName(newB[0])}${newB[0] === 5 ? ', the most valuable point on the board: it blocks escape and is a landing spot for builders' : newB[0] === 4 || newB[0] === 7 ? ', a key blocking point' : ''}.`);
+    if (fb.prime >= 4 && fb.prime > fp.prime) out.push(`It builds a ${fb.prime}-point prime. A wall of ${fb.prime} points in a row is very hard for a trapped checker to jump.`);
+    if (fp.contact && fp.shots - fb.shots >= 4) out.push(`Your move leaves ${fp.shots} of 36 rolls that hit you (${pcx(fp.shots / 36)}). The better move leaves ${fb.shots}.`);
     else if (fp.contact && fp.blots > fb.blots) out.push(`Your move leaves ${fp.blots} loose checker${fp.blots > 1 ? 's' : ''}; the better move leaves ${fb.blots}.`);
-    if (fb.back < fp.back && fp.contact) out.push('The better move gets a back checker moving out of your opponent\'s board.');
+    if (fp.opBar > 0 && fp.homeBlots > fb.homeBlots) out.push('With an opponent on the bar, a loose checker in your home board can be hit as they come in. Cover it or keep it out of reach.');
+    if (fb.back < fp.back && fp.contact) out.push('The better move runs a back checker. Leaving them deep in the opponent\'s board risks getting primed and stuck.');
+    if (fb.anchors > fp.anchors) out.push('The better move makes an anchor (a point in your opponent\'s home board), a safe base that can\'t be attacked.');
+    if (fp.stack >= 6 && fp.stack > fb.stack) out.push(`Piling ${fp.stack} checkers on one point wastes them. Spread out so they can make new points.`);
     if (!fp.contact && fb.off > fp.off) out.push(`In a race, bearing off counts most: the better move takes off ${fb.off - fp.off} more checker${fb.off - fp.off > 1 ? 's' : ''}.`);
-    if (lostP && out.length < 2) out.push('Your move gives up a point you had made.');
-    if (!out.length) out.push('The difference is positional: the engine rates the better move\'s structure and timing higher overall.');
-    return out.slice(0, 2);
+    if (op && ob && op[3] - ob[3] >= 0.05) out.push(`It also raises your gammon risk: you lose a double game ${pcx(op[3])} of the time instead of ${pcx(ob[3])}.`);
+    else if (op && ob && ob[1] - op[1] >= 0.05) out.push(`The better move wins a gammon (double points) ${pcx(ob[1])} of the time instead of ${pcx(op[1])}.`);
+    const lostP = fp.made.length < fb.made.length && !newB.length;
+    if (lostP && out.length < 2) out.push('Your move breaks a point you had made.');
+    if (!out.length) out.push('The difference is in the structure: the better move keeps more flexible builders and better timing for the rolls that come next.');
+    return out.slice(0, 3);
   }
 
   // Full checker-play analysis for one roll.
@@ -94,7 +103,8 @@ const AN = (() => {
       res.best = res.cands[0];
       res.err = Math.max(0, best.eq - pc.eq);
       res.grade = grade(res.err, pi === 0);
-      if (res.err >= 0.03) res.why = reasons(features(pc.mv.b), features(best.mv.b));
+      res.played.win = pc.out[0]; res.played.gam = pc.out[3]; res.bestWin = best.out[0];
+      if (res.err >= 0.03) res.why = reasons(features(pc.mv.b), features(best.mv.b), pc.out, best.out);
     }
     return res;
   }

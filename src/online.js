@@ -439,7 +439,6 @@ async function syncOnlineHistoryNow() {
         const lg = e.payload;
         HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
         storeHistory();
-        analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
       }
       G.gid = id;
       cur = null;

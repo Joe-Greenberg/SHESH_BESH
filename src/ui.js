@@ -1,7 +1,12 @@
 // ===== UI =====
 const $ = id => document.getElementById(id);
-const C = 40, M = 12, TG = 8, HALF = 200, MID = 44;
-const W = M * 2 + 14 * C + TG, H = M * 2 + HALF * 2 + MID;
+const C = 40, M = 12, TG = 8, MID = 44;
+const W = M * 2 + 14 * C + TG;
+// the live board grows taller to fill a portrait screen; boards drawn elsewhere (review, home, shop) keep the classic shape
+let HALF = 200, H = M * 2 + HALF * 2 + MID;
+function setHalf(h) { HALF = h; H = M * 2 + HALF * 2 + MID; }
+const PT_LEN = () => Math.min(HALF - 14, Math.round(HALF * 0.8));
+function withClassic(fn) { const keep = HALF; setHalf(200); try { return fn(); } finally { setHalf(keep); } }
 const SLAB = 10.5;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -23,10 +28,10 @@ function colX(col) { return M + col * C + C / 2 + (col === 13 ? TG : 0); }
 function ptCol(k) { return k < 6 ? 12 - k : k < 12 ? 11 - k : k < 18 ? k - 12 : k - 11; }
 function posFor(key, j, n) {
   if (typeof key === 'number') {
-    const x = colX(ptCol(key)), sp = n <= 5 ? C : (HALF - C) / (n - 1);
+    const x = colX(ptCol(key)), sp = (n - 1) * C <= HALF - C ? C : (HALF - C) / (n - 1);
     return key >= 12 ? { x, y: M + C / 2 + j * sp } : { x, y: H - M - C / 2 - j * sp };
   }
-  const bsp = n <= 4 ? C : (HALF - C - 6) / (n - 1);
+  const bsp = (n - 1) * C <= HALF - C - 6 - MID / 2 ? C : (HALF - C - 6 - MID / 2) / (n - 1);
   if (key === 'B0') return { x: colX(6), y: H / 2 + MID / 2 + C / 2 + 4 + j * bsp };
   if (key === 'B1') return { x: colX(6), y: H / 2 - MID / 2 - C / 2 - 4 - j * bsp };
   if (key === 'O0') return { x: colX(13), y: H - M - 46 - j * SLAB, slab: true };
@@ -97,6 +102,27 @@ function buildBoard() {
   svg.innerHTML = h;
 }
 
+// ---------- fit the board to the screen ----------
+function fitBoard(force) {
+  const main = document.querySelector('main'); if (!main || !vis) return;
+  const r = main.getBoundingClientRect(); if (r.width < 50 || r.height < 50) return;
+  const want = Math.round(Math.max(200, Math.min(420, ((W * r.height / r.width) - 2 * M - MID) / 2)) / 5) * 5;
+  if (!force && want === HALF) { placeDice(); return; }
+  setHalf(want);
+  for (const k in curPos) delete curPos[k];
+  buildBoard(); layoutAll(false); render();
+}
+// the dice sit on the board: right half on your turn, left half on the opponent's
+function placeDice() {
+  const box = $('dicebox'), svg = $('board'); if (!box || !svg || !G) return;
+  const r = svg.getBoundingClientRect(), mr = svg.parentNode.getBoundingClientRect();
+  const k = Math.min(r.width / W, r.height / H), ox = r.left - mr.left + (r.width - W * k) / 2, oy = r.top - mr.top + (r.height - H * k) / 2;
+  const side = G.turn === 1 && !(G.phase === 'opening') ? 3 : 10;
+  box.style.left = (ox + (M + side * C) * k) + 'px';
+  box.style.top = (oy + (H / 2) * k) + 'px';
+  box.style.setProperty('--ds', Math.round(C * 1.25 * k) + 'px');
+}
+
 // ---------- layout / animation ----------
 let reorderTimer = null;
 function tf(p) { return `translate(${p.x}px,${p.y}px) scale(1,${p.slab ? 0.3 : 1})`; }
@@ -128,7 +154,7 @@ function layoutAll(animate) {
 function dieSVG(v, dark) { return dieStyled(v, dark); }
 function renderDice() {
   const d = G.dice, box = $('dice'), dots = $('dots');
-  if (!d) { box.innerHTML = `<span style="color:var(--muted);font-size:13px">dice</span>`; dots.innerHTML = ''; return; }
+  if (!d) { box.innerHTML = ''; dots.innerHTML = ''; return; }
   const cols = G.diceCols || [G.turn, G.turn];
   let used = [false, false], dotHtml = '';
   if (G.phase === 'moving') {
@@ -142,7 +168,8 @@ function renderDice() {
       used = d.map(v => { const i = pl.indexOf(v); if (i >= 0) { pl.splice(i, 1); return true; } return false; });
     }
   } else if (G.phase !== 'opening') used = [true, true];
-  box.innerHTML = d.map((v, i) => `<svg class="die${used[i] ? ' used' : ''}" viewBox="0 0 28 28">${dieSVG(v, cols[i] === 1)}</svg>`).join('');
+  const act = G.phase === 'moving' && !isAI(G.turn) && d[0] !== d[1] ? used.indexOf(false) : -1;
+  box.innerHTML = d.map((v, i) => `<svg class="die${used[i] ? ' used' : ''}${i === act && !used[1 - i] ? ' next' : ''}" viewBox="0 0 28 28">${dieSVG(v, cols[i] === 1)}</svg>`).join('');
   dots.innerHTML = dotHtml;
 }
 function rollAnim() { SFX.roll(); const b = $('dicebox'); b.classList.remove('rolling'); void b.offsetWidth; b.classList.add('rolling'); }
@@ -165,7 +192,7 @@ function renderOverlay() {
   let h = '', hl = '';
   for (const key in vis) {
     const n = vis[key].length;
-    if ((n > 5 && !isNaN(+key)) || (n > 4 && key[0] === 'B')) {
+    if ((!isNaN(+key) && (n - 1) * C > HALF - C) || (key[0] === 'B' && (n - 1) * C > HALF - C - 6 - MID / 2)) {
       const p = topPos(key), black = vis[key][n - 1] >= 15;
       h += `<text x="${p.x}" y="${p.y + 6}" text-anchor="middle" font-size="16" font-weight="800" fill="${black ? '#f2f2f2' : '#222'}" pointer-events="none" font-family="-apple-system,system-ui,sans-serif">${n}</text>`;
     }
@@ -183,7 +210,7 @@ function renderOverlay() {
           hl += `<rect x="${x + 2}" y="${y}" width="${C - 4}" height="${H / 2 - M - 6}" rx="6" fill="rgba(242,193,78,.35)"/>`;
           h += `<rect class="pulse" x="${x + 2}" y="${y}" width="${C - 4}" height="${H / 2 - M - 6}" rx="6" fill="none" stroke="#f2c14e" stroke-width="3"/>`;
         } else {
-          const cx = colX(ptCol(to)), top = to >= 12, L = HALF - 14, y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
+          const cx = colX(ptCol(to)), top = to >= 12, L = PT_LEN(), y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
           hl += `<path d="M${cx - C / 2 + 1.5} ${y0}L${cx + C / 2 - 1.5} ${y0}L${cx} ${y1}Z" fill="#ffb000" fill-opacity=".9" stroke="#2a1d00" stroke-width="2.5"/>`;
           const c = G.s.pts[to] * sg, n = c > 0 ? c : 0, qq = posFor(to, n, n + 1);
           h += `<circle class="pulse" cx="${qq.x}" cy="${qq.y}" r="15" fill="#f2c14e" stroke="#2a1d00" stroke-width="3"/><circle cx="${qq.x}" cy="${qq.y}" r="5" fill="#2a1d00"/>`;
@@ -250,7 +277,7 @@ function renderControls() {
 }
 
 function render() {
-  renderHeader(); renderDice(); renderOverlay(); renderControls(); renderResult();
+  renderHeader(); renderDice(); placeDice(); renderOverlay(); renderControls(); renderResult();
   $('cubeTxt').textContent = G.cube === 1 && G.cubeOwner === -1 ? '64' : G.cube;
   $('cube').style.transform = `translate(${cubePos().x}px,${cubePos().y}px)`;
 }
@@ -322,11 +349,37 @@ function applyPath(path) {
   layoutAll(true); render();
 }
 
+// dice order: the leftmost die not yet played is the one a tap uses
+function diceOrder() {
+  const left = G.remaining.slice(), order = [];
+  for (const v of G.dice) { const i = left.indexOf(v); if (i >= 0) { order.push(v); left.splice(i, 1); } }
+  return order.concat(left);
+}
+function onDiceTap() {
+  if (!G) return;
+  if (G.phase === 'preroll' && !isAI(G.turn) && !G.offerFrom) { doRoll(); return; }
+  if (G.phase !== 'moving' || isAI(G.turn) || !G.dice || G.dice[0] === G.dice[1] || G.played.length) return;
+  G.dice = [G.dice[1], G.dice[0]]; if (G.diceCols) G.diceCols = [G.diceCols[1], G.diceCols[0]];
+  SFX.move(); buzz(10); renderDice();
+}
 function onBoardTap(loc) {
   if (G.phase !== 'moving' || isAI(G.turn) || need() <= 0) return;
   const p = G.turn, sg = p === 0 ? 1 : -1;
   const dkey = loc === 'OFF' ? OFF : loc === 'BAR' ? null : +loc;
   if (G.sel != null && dkey != null && G.dests && G.dests.has(dkey)) { applyPath(G.dests.get(dkey).path); return; }
+  if (settings.tapMove !== 'pick') {
+    // one tap moves the checker by the leftmost die; if that die can't move it, the other die does
+    let from = null;
+    if (G.s.bar[p] > 0) from = BAR;
+    else if (dkey != null && dkey !== OFF && G.s.pts[dkey] * sg > 0) from = dkey;
+    if (from === null) return;
+    const legal = legalNextFrom(G.s, p, G.remaining, need()).filter(m => m.from === from);
+    if (!legal.length) { toast('No legal move from there'); return; }
+    const m = diceOrder().map(v => legal.find(x => x.die === v)).find(Boolean);
+    G.sel = null; G.dests = null;
+    applyPath([m]);
+    return;
+  }
   let src = null;
   if (G.s.bar[p] > 0) src = BAR;
   else if (dkey != null && dkey !== OFF && G.s.pts[dkey] * sg > 0) src = dkey;
@@ -562,7 +615,8 @@ function checkerSVG(x, y, black, slab) {
   return `<g transform="translate(${x},${y}) scale(1,${slab ? 0.3 : 1})">${checkerShape(EQ('checkers'), black ? 1 : 0, 'cg')}</g>`;
 }
 let staticBoardN = 0;
-function staticBoard(s, opt) {
+function staticBoard(s, opt) { return withClassic(() => staticBoardInner(s, opt)); }
+function staticBoardInner(s, opt) {
   opt = opt || {};
   let h = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="sboard">` + boardBase();
   const lab = (x, y, n, black) => `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="16" font-weight="800" fill="${black ? '#f2f2f2' : '#222'}" font-family="-apple-system,system-ui,sans-serif">${n}</text>`;
@@ -605,6 +659,16 @@ const fmtEq = e => (e >= 0 ? '+' : '−') + Math.abs(e).toFixed(3);
 const pct = x => Math.round(x * 100) + '%';
 const GRADE_LABEL = { best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder', forced: 'Forced' };
 function gradeChip(g) { return `<span class="gchip g-${g}">${GRADE_LABEL[g] || g}</span>`; }
+// chess.com-style verdict: says plainly how bad it was and what it did to the winning chances
+function coachHtml(g, P, m) {
+  const you = isYou(P), w0 = m.bestWin, w1 = m.played && m.played.win;
+  const tag = { blunder: ['??', 'Blunder.'], mistake: ['?', 'Mistake.'], inaccuracy: ['?!', 'Inaccuracy.'] }[g];
+  if (!tag) return '';
+  let line = '';
+  if (w0 != null && w1 != null && w0 - w1 >= 0.01) line = `${you ? 'Your' : poss(P)} winning chances drop from ${pct(w0)} to ${pct(w1)}.`;
+  else line = 'The win chances barely move, but it gives away gammons or cube value.';
+  return `<div class="coach c-${g}"><span class="cIc">${tag[0]}</span><div><b>${tag[1]}</b> ${esc(line)}</div></div>`;
+}
 function whyHtml(why) { return why && why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''; }
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -676,7 +740,6 @@ function saveHistory() {
   if (HIST.some(h => h.id === G.gid)) return;
   HIST.push({ id: G.gid, date: Date.now(), mode: settings.mode, level: settings.level, names: names(), result: G.result, rec: G.rec, an: null, sum: null, cube: G.cube });
   storeHistory();
-  analyzeEntry(HIST[HIST.length - 1]).catch(() => { });
 }
 const lastHistoryId = () => HIST.length ? HIST[HIST.length - 1].id : null;
 const analyzing = new Map();
@@ -699,7 +762,7 @@ function analyzeEntry(h, onProgress) {
   st.p.finally(() => analyzing.delete(h.id));
   return st.p;
 }
-function pendingAnalyses() { for (const h of HIST.slice(-3)) if (!h.an && !h.sum && h.rec && h.rec.length) analyzeEntry(h).catch(() => { }); }
+function pendingAnalyses() { } // games are analyzed only when someone opens Review
 
 // ---------- review ----------
 const RV = { h: null, items: [], idx: 0, filter: 'all' };
@@ -842,6 +905,7 @@ function renderReview() {
       if (best) det += `<p><b>${esc(P)} ${vb(P, 'found', 'found')} the best move:</b> ${esc(m.played.text)}.</p>`;
       else if (it.g === 'good') det += `<p>${esc(P)} played ${esc(m.played.text)}, nearly as good as the best move, ${esc(m.best.text)}. Cost: ${ptsTxt(m.err * ev.cube.v)}.</p>`;
       else {
+        det += coachHtml(it.g, P, m);
         det += `<p>${esc(P)} played <b>${esc(m.played.text)}</b>. Better was <b class="t-best">${esc(m.best.text)}</b>.</p><p class="cost">Cost: ${ptsTxt(m.err * ev.cube.v)}.</p>`;
         det += whyHtml(m.why);
       }
@@ -1051,7 +1115,7 @@ function boardBaseThemed(T) {
   if (T.brighton === 'logo') { const lw = 11 * C, lh = lw * 176 / 640; h += `<image href="${BRIGHTON_LOGO}" x="${M + 6.5 * C - lw / 2}" y="${H / 2 - lh / 2}" width="${lw}" height="${lh}" opacity=".5"/>`; }
   if (T.trim) h += `<rect x="${M - 3}" y="${M - 3}" width="${13 * C + 6}" height="${H - 2 * M + 6}" rx="4" fill="none" stroke="${T.trim}" stroke-width="2"/>`;
   for (let k = 0; k < 24; k++) {
-    const cx = colX(ptCol(k)), top = k >= 12, L = HALF - 14, y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
+    const cx = colX(ptCol(k)), top = k >= 12, L = PT_LEN(), y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
     const col = k % 2 === 0 ? T.pa : T.pb, d = `M${cx - C / 2 + 1.5} ${y0}L${cx + C / 2 - 1.5} ${y0}L${cx} ${y1}Z`;
     if (T.neon) h += `<path d="${d}" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".35" stroke-width="5"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
     else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
@@ -1190,7 +1254,8 @@ function checkUnlocks() {
 
 // ---------- shop ----------
 let shopTab = 'board';
-function itemThumb(cat, id) {
+function itemThumb(cat, id) { return withClassic(() => itemThumbInner(cat, id)); }
+function itemThumbInner(cat, id) {
   if (cat === 'board') {
     const T = BOARDS[id], save = PROF.equip.board, sl = LOOK;
     PROF.equip.board = id; LOOK = null; let b = boardBaseThemed(T); PROF.equip.board = save; LOOK = sl;
@@ -1310,7 +1375,7 @@ function renderOnlineResult(el) {
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
     <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
     <div class="rAcc">${v ? (v.ok ? `Dice verified ✓ (${v.rolls} rolls checked against the revealed seed)` : 'Dice check failed: tell Joe') : ''}</div>
-    <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : ''}</div>
+    <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
     <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
   el.classList.add('open');
@@ -1335,7 +1400,7 @@ function renderResult() {
     <div class="rTitle">${settings.mode === 'ai' ? (youWon ? 'You win!' : 'Computer wins') : esc(nm[r.winner]) + ' wins!'}</div>
     <div class="rSub">+${r.points} point${r.points > 1 ? 's' : ''} · ${esc(how)}</div>
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${score[0]}</span><span class="dash">–</span><span>${score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-    <div class="rAcc">${sm ? `Accuracy: <b>${sm[0].accuracy}</b> ${esc(settings.mode === 'ai' ? 'you' : nm[0])} · <b>${sm[1].accuracy}</b> ${esc(settings.mode === 'ai' ? 'computer' : nm[1])}` : (h && analyzing.has(h.id)) || (h && !Eng.ready && !Eng.failed) ? 'Analyzing the game…' : ''}</div>
+    <div class="rAcc">${sm ? `Accuracy: <b>${sm[0].accuracy}</b> ${esc(settings.mode === 'ai' ? 'you' : nm[0])} · <b>${sm[1].accuracy}</b> ${esc(settings.mode === 'ai' ? 'computer' : nm[1])}` : h && analyzing.has(h.id) ? 'Analyzing the game…' : 'Tap Review to see accuracy and mistakes'}</div>
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
     <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
   el.classList.add('open');
@@ -1471,6 +1536,7 @@ function renderProfileScreen() {
     <div class="sect"><h3>Game</h3><div class="card">
       <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
       <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
+      <label class="toggle"><input type="checkbox" id="sTapMove" ${settings.tapMove !== 'pick' ? 'checked' : ''}><span></span>One-tap moves (tap a checker to move it by the left die; tap the dice to swap)</label>
       <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
       <button class="listBtn" id="sReset"><span>Reset score vs computer (${score[0]}–${score[1]})</span></button>
@@ -1518,6 +1584,7 @@ function renderProfileScreen() {
   };
   $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); for (const b of $('sLevel').children) b.classList.toggle('on', b.dataset.v === v); } };
   $('sCoach').onchange = e => { settings.coach = e.target.checked; save(); render(); };
+  $('sTapMove').onchange = e => { settings.tapMove = e.target.checked ? 'auto' : 'pick'; save(); };
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');
   $('sReset').onclick = () => { if (ONLINE) return; score = [0, 0]; save(); render(); renderProfileScreen(); };
@@ -1562,6 +1629,10 @@ function openMenu() {
   loadProfile();
   buildBoard();
   $('board').addEventListener('click', e => { const t = e.target.closest('[data-loc]'); if (t) onBoardTap(t.dataset.loc); });
+  $('dicebox').addEventListener('click', onDiceTap);
+  let fitT = null; const refit = () => { clearTimeout(fitT); fitT = setTimeout(() => fitBoard(), 120); };
+  addEventListener('resize', refit); addEventListener('orientationchange', refit);
+  new ResizeObserver(refit).observe(document.querySelector('main'));
   loadHistory();
   document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => overlayOpen(b.dataset.close, false));
   $('controls').addEventListener('click', e => {

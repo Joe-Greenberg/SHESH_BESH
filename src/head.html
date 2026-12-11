@@ -280,6 +280,19 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 /* rolling while the server answers */
 #dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
 @keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
+/* coach verdicts in review */
+.coach{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;margin:6px 0 10px;background:rgba(255,255,255,.05)}
+.coach .cIc{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:15px;color:#fff}
+.coach.c-blunder{background:rgba(232,72,72,.14)}.coach.c-blunder .cIc{background:#e14848}
+.coach.c-mistake{background:rgba(240,140,50,.14)}.coach.c-mistake .cIc{background:#ef8a32}
+.coach.c-inaccuracy{background:rgba(242,193,78,.12)}.coach.c-inaccuracy .cIc{background:#d6a93a}
+/* dice on the board */
+main #dicebox{position:absolute;z-index:3;width:auto;height:auto;background:none;border:0;padding:6px;transform:translate(-50%,-50%);transition:left .3s ease,top .3s ease;cursor:pointer;-webkit-tap-highlight-color:transparent}
+main #dicebox .dice{display:flex;gap:calc(var(--ds,40px) * .22)}
+main #dicebox .die{width:var(--ds,40px);height:var(--ds,40px);filter:drop-shadow(0 3px 4px rgba(0,0,0,.45));transition:opacity .2s,transform .2s}
+main #dicebox .die.used{opacity:.35;transform:scale(.88)}
+main #dicebox .die.next{transform:translateY(-3px);filter:drop-shadow(0 0 4px #f2c14e) drop-shadow(0 3px 4px rgba(0,0,0,.45))}
+main #dicebox .dots{position:absolute;left:50%;top:100%;transform:translateX(-50%);display:flex;gap:4px}
 /* requests */
 .frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;padding:0 12px;margin-left:6px}
 /* inbox */
@@ -381,9 +394,8 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
       <div class="pl" id="pl1"><span class="av" id="av1"></span><span class="nm" id="nm1">Computer</span><span class="sc" id="sc1">0</span><span class="pip" id="pip1"></span></div>
       <div class="pl" id="pl0"><span class="av" id="av0"></span><span class="nm" id="nm0">You</span><span class="sc" id="sc0">0</span><span class="pip" id="pip0"></span></div>
     </div>
-    <div class="dicebox" id="dicebox" aria-live="polite"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div>
   </header>
-  <main><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
+  <main><div class="dicebox" id="dicebox" aria-live="polite" aria-label="Dice: tap to swap which die moves first"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
   <div class="statusRow"><button class="icon chatBtn" id="chatBtn" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18.5 3.5 21l.6-4A8 8 0 1 1 7.5 19.5Z"/></svg><i id="chatBadge" hidden></i></button><div id="status"></div><div id="chatBubble"></div></div>
   <div id="controls"></div>
 </div>
