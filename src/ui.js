@@ -106,7 +106,7 @@ function buildBoard() {
 function fitBoard(force) {
   const main = document.querySelector('main'); if (!main || !vis) return;
   const r = main.getBoundingClientRect(); if (r.width < 50 || r.height < 50) return;
-  const want = Math.round(Math.max(200, Math.min(420, ((W * r.height / r.width) - 2 * M - MID) / 2)) / 5) * 5;
+  const want = Math.round(Math.max(200, Math.min(280, ((W * r.height / r.width) - 2 * M - MID) / 2)) / 5) * 5;
   if (!force && want === HALF) { placeDice(); return; }
   setHalf(want);
   for (const k in curPos) delete curPos[k];
@@ -120,7 +120,7 @@ function placeDice() {
   const side = G.turn === 1 && !(G.phase === 'opening') ? 3 : 10;
   box.style.left = (ox + (M + side * C) * k) + 'px';
   box.style.top = (oy + (H / 2) * k) + 'px';
-  box.style.setProperty('--ds', Math.round(C * 1.25 * k) + 'px');
+  box.style.setProperty('--ds', Math.round(C * 1.6 * k) + 'px');
 }
 
 // ---------- layout / animation ----------
@@ -1476,41 +1476,35 @@ function meSub() {
 function renderHome() {
   const lv = settings.level, inProg = gameInProgress();
   const onlineCount = NET.friends ? NET.friends.filter(f => NET.online.has(f.id)).length : 0;
+  const nIn = (NET.chIn || []).length, nFr = (NET.pending || []).length;
+  const reqLine = [nIn ? `⚔️ ${nIn} challenge${nIn > 1 ? 's' : ''}` : '', nFr ? `🤝 ${nFr} friend request${nFr > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
   $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
       ${typeof bellHTML === 'function' ? bellHTML() : ''}
       ${MYPROF ? `<button class="rankChip" id="hRank" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}
-      <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
     </div>
-    <div class="brand"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
-    ${MYPROF && typeof requestsHTML === 'function' && requestsHTML(true).length ? `<div class="sect"><h3>Requests</h3><div class="card flush" id="hReq">${requestsHTML(true).slice(0, 3).join('')}</div></div>` : ''}
+    <div class="brand slim"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
+    ${MYPROF && reqLine ? `<button class="reqPill" id="hReq"><span>${reqLine}</span>${icon('chev', 18)}</button>` : ''}
     ${inProg ? `<button class="contCard" id="hContinue"><span class="pulseDot"></span><span><b>${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}</b><small>${ONLINE ? 'Online' : settings.mode === 'ai' ? 'vs Computer' : 'Pass & play'} · ${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>` : ''}
     <button class="modeCard gold" id="hOnline"><span class="mIcon">${icon('globe', 26)}</span><span class="mText"><b>Play online</b><small>${!onlineAvailable() ? 'Available in the installed app' : !ME ? 'Live matches with friends · invite only' : onlineCount ? `${onlineCount} friend${onlineCount > 1 ? 's' : ''} online now` : 'Live matches with friends'}</small></span>${icon('chev', 20)}</button>
-    <div class="modeCard col">
-      <div class="mRow"><span class="mIcon">${icon('cpu', 26)}</span><span class="mText"><b>Play the computer</b><small>GNU Backgammon engine</small></span></div>
-      <div class="seg" id="hLevel"><button data-v="easy" class="${lv === 'easy' ? 'on' : ''}">Easy</button><button data-v="normal" class="${lv === 'normal' ? 'on' : ''}">Normal</button><button data-v="strong" class="${lv === 'strong' ? 'on' : ''}">Strong</button></div>
-      <label class="toggle"><input type="checkbox" id="hCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach: hints and mistake warnings</label>
-      <button class="b primary big" id="hPlayAI">Start game</button>
-    </div>
-    <button class="modeCard" id="hPlayPP"><span class="mIcon">${icon('pass', 26)}</span><span class="mText"><b>Pass &amp; play</b><small>Two players, one phone</small></span>${icon('chev', 20)}</button>`;
+    <div class="homeTiles">
+      <button class="modeCard tileBtn" id="hPlayAI"><span class="mIcon">${icon('cpu', 24)}</span><b>Computer</b><small>${lv[0].toUpperCase() + lv.slice(1)}</small></button>
+      <button class="modeCard tileBtn" id="hPlayPP"><span class="mIcon">${icon('pass', 24)}</span><b>Pass &amp; play</b><small>One phone</small></button>
+    </div>`;
   $('hMe').onclick = () => go('profile');
-  if ($('hReq')) $('hReq').onclick = async e => {
-    const t = k => e.target.closest('[data-' + k + ']'); let el;
-    if ((el = t('chyes'))) { el.disabled = true; return acceptChallenge(el.dataset.chyes); }
-    if ((el = t('chno'))) { el.disabled = true; return declineChallenge(el.dataset.chno); }
-    if ((el = t('facc'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.facc, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: el.dataset.facc }); return afterFriendChange(); }
-    if ((el = t('fdec'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.fdec, p_accept: false }); return afterFriendChange(); }
-    if ((el = t('player'))) return openPlayer(el.dataset.player);
-  };
-  $('hGear').onclick = () => go('profile');
+  if ($('hReq')) $('hReq').onclick = () => { NET.tab = 'play'; go('lobby'); };
   if ($('hRank')) $('hRank').onclick = () => openRankings();
   bindBells();
   if ($('hContinue')) $('hContinue').onclick = () => go('game');
   $('hOnline').onclick = () => { if (onlineAvailable() && !ME) openSignIn(); else go('lobby'); };
-  $('hLevel').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.level = v; save(); renderHome(); };
-  $('hCoach').onchange = e => { settings.coach = e.target.checked; save(); };
-  $('hPlayAI').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; newGame(); go('game'); };
+  $('hPlayAI').onclick = async () => {
+    const v = await modal('Play the computer', `<p class="mnote">GNU Backgammon engine. Coach mode and more are in Settings.</p>`,
+      [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']].map(([k, l]) => ({ label: l, v: k, cls: k === settings.level ? 'primary' : '' })));
+    if (!v) return;
+    if (inProg && !ONLINE && !await confirmLeave()) return;
+    settings.level = v; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; save(); newGame(); go('game');
+  };
   $('hPlayPP').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; openProfile(true); };
 }
 
