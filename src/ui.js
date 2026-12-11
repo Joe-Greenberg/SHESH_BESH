@@ -1526,7 +1526,7 @@ function renderProfileScreen() {
 // ----- in-game menu -----
 function openMenu() {
   const items = [['resume', 'Resume game']];
-  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') items.push(['resign', 'Resign']);
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { items.push(['resign', 'Resign']); items.push(['cancelreq', 'Ask to cancel match']); }
   if (ONLINE && ONLINE.spectator) items.push(['stopwatch', 'Stop watching']);
   items.push(['home', 'Main menu']);
   if (ONLINE) items.push(['lobby', 'Lobby']); else items.push(['new', 'New game']);
@@ -1539,6 +1539,7 @@ function openMenu() {
     if (m === 'home') go('home');
     if (m === 'lobby') go('lobby');
     if (m === 'resign') resignOnline();
+    if (m === 'cancelreq') askCancel();
     if (m === 'stopwatch') { leaveOnline(); go('lobby'); }
     if (m === 'new') { if (!gameInProgress() || await confirmLeave()) newGame(); }
     if (m === 'settings') go('profile');

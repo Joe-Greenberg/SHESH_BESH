@@ -297,12 +297,15 @@ async function openOnlineGame(gameId, game, spectator) {
   NET.gameSub = SB.channel('g-' + game.id)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` }, e => { if (ONLINE && e.new.id === ONLINE.game.id && e.new.version > ONLINE.version) applyServer(e.new, true); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_messages', filter: `game_id=eq.${game.id}` }, e => chatIncoming(e.new))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cancel_requests', filter: `game_id=eq.${game.id}` }, e => onCancelRequest(e.new))
     .subscribe();
   chatInit(); trackPresence();
+  if (!spectator && game.status === 'active') SB.from('cancel_requests').select('*').eq('game_id', game.id).maybeSingle().then(({ data }) => { if (data) onCancelRequest(data); });
   if (spectator) toast(`Watching ${W.display_name} vs ${B.display_name}`);
   else toast(`${me === game.state.turn ? 'You go' : opp.display_name + ' goes'} first · ${look.note(ME.id)}`);
 }
 async function applyServer(game, animate) {
+  if (game.status === 'abandoned') { matchCancelled(game); return; }
   const L = localView(game, ONLINE.me), prevVersion = ONLINE.version;
   ONLINE.game = game; ONLINE.version = game.version; ONLINE.L = L;
   // animate the opponent's checker moves from where they started
@@ -539,4 +542,38 @@ async function syncLook() {
   if (!SB || !ME || !MYPROF) return;
   const { data } = await SB.rpc('set_equip', { p_board: PROF.equip.board, p_checkers: PROF.equip.checkers });
   if (data) MYPROF.equip = data;
+}
+
+// ----- mutual cancel: one player asks, the other ticks or crosses. A cancelled match counts for nothing -----
+async function askCancel() {
+  if (!ONLINE || ONLINE.spectator || ONLINE.game.status !== 'active') return;
+  const ok = await modal('Cancel this match?', `<p>${esc(ONLINE.opp.display_name)} has to agree. If they do, the match is wiped: no rating change, no win or loss, and it won't count toward stats or badges.</p>`,
+    [{ label: 'Keep playing', v: false }, { label: 'Ask to cancel', v: true, cls: 'primary' }]);
+  if (!ok) return;
+  const { data, error } = await SB.rpc('request_cancel', { p_game: ONLINE.game.id });
+  if (error) { toast(errMsg(error)); return; }
+  if (data === 'requested') toast(`Asked ${ONLINE.opp.display_name} to cancel`);
+}
+let cancelAsked = null;
+async function onCancelRequest(r) {
+  if (!r || !ONLINE || ONLINE.spectator || r.game_id !== ONLINE.game.id) return;
+  if (r.status === 'declined' && r.from_user === ME.id) { toast(`${ONLINE.opp.display_name} wants to keep playing`); return; }
+  if (r.status !== 'pending' || r.from_user === ME.id || cancelAsked === r.created_at) return;
+  cancelAsked = r.created_at; buzz(40);
+  const v = await modal('Cancel the match?', `<div class="fhead">${avatarSVG(ONLINE.opp.avatar, 56)}<div><b>${esc(ONLINE.opp.display_name)} wants to cancel this match.</b><small>It won't count: no rating change, no win or loss, no stats.</small></div></div>`,
+    [{ label: '✕ Keep playing', v: 'no' }, { label: '✓ Cancel match', v: 'yes', cls: 'primary' }]);
+  if (!ONLINE || ONLINE.game.id !== r.game_id || (v !== 'yes' && v !== 'no')) return;
+  const { error } = await SB.rpc('respond_cancel', { p_game: r.game_id, p_accept: v === 'yes' });
+  if (error) toast(errMsg(error));
+}
+function matchCancelled(game) {
+  if (!ONLINE || ONLINE.cancelledShown) return;
+  ONLINE.cancelledShown = true;
+  // drop any games from this match that were saved to history, so they don't count in stats
+  const before = HIST.length;
+  HIST = HIST.filter(h => h.onlineGame !== game.id);
+  if (HIST.length !== before) storeHistory();
+  $('modalWrap').classList.remove('open');
+  leaveOnline(); go('lobby');
+  modal('Match cancelled', '<p>Both players agreed. The match doesn\'t count toward ratings, records or stats.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
 }
