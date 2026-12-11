@@ -280,6 +280,8 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 /* rolling while the server answers */
 #dicebox.waiting svg,#dicebox.waiting .die{animation:diceWait .35s linear infinite}
 @keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
+/* requests */
+.frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;padding:0 12px;margin-left:6px}
 /* inbox */
 .bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
 .screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}

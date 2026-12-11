@@ -2,7 +2,7 @@
 const SB_URL = 'https://iymyzeraacigjbespeqb.supabase.co';
 const SB_KEY = 'sb_publishable_zeb5MM7ckQ3VkCbaZcVD1Q_meM4hskz'; // public key: safe in the app
 let SB = null, ME = null, MYPROF = null, ONLINE = null;
-const NET = { friends: [], pending: [], profiles: {}, online: new Set(), presence: null, chSub: null, frSub: null, gameSub: null, outgoing: null, incoming: null };
+const NET = { friends: [], pending: [], profiles: {}, online: new Set(), presence: null, chSub: null, frSub: null, gameSub: null, outgoing: null, incoming: null, seenIncoming: new Set(), chIn: [], chOut: [] };
 
 function sbReady() { return !!(window.supabase && window.supabase.createClient); }
 function onlineAvailable() { return sbReady() && location.protocol === 'https:' && !/claude|localhost/.test(location.hostname) || (sbReady() && /[?&]online=1/.test(location.search)); }
@@ -155,11 +155,10 @@ async function startNet() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends().then(refreshFriendsUI))
     .subscribe();
   NET.chSub = SB.channel('ch-' + ME.id)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `to_user=eq.${ME.id}` }, e => onChallenge(e.new, 'in'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `from_user=eq.${ME.id}` }, e => onChallenge(e.new, 'out'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `to_user=eq.${ME.id}` }, e => { loadRequests(); onChallenge(e.new, 'in'); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `from_user=eq.${ME.id}` }, e => { loadRequests(); onChallenge(e.new, 'out'); })
     .subscribe();
-  const { data: pend } = await SB.from('challenges').select('*').eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
-  if (pend && pend[0]) onChallenge(pend[0], 'in');
+  await loadRequests();
   startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
 }
 function teardownNet() {
@@ -218,6 +217,7 @@ function challengeSetup(p) {
   $('cSend').onclick = () => { overlayOpen('profileWrap', false); sendChallenge(p, len, rated); };
 }
 async function sendChallenge(p, len, rated) {
+  await loadGames(); if (!await liveMatchGuard()) return;
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
@@ -229,8 +229,9 @@ async function sendChallenge(p, len, rated) {
     if (data) onChallenge(data, 'out');
     if (data && data.status === 'pending' && new Date(data.expires_at) < new Date()) onChallenge({ ...data, status: 'expired' }, 'out');
   }, 3000);
-  const v = await modal('Challenge sent', `<div class="fhead">${avatarSVG(p.avatar, 56)}<div><b>Waiting for ${esc(p.display_name)}…</b><small>${lenTxt(len)}${rated ? ' · rated' : ''}. Expires in 2 minutes.</small></div></div><div class="pwSpin"></div>`, [{ label: 'Cancel challenge', v: 'cancel' }]);
-  if (v === 'cancel' && NET.outgoing === id) { NET.outgoing = null; clearInterval(NET.chPoll); await SB.rpc('respond_challenge', { p_id: id, p_action: 'cancel' }); }
+  loadRequests();
+  const v = await modal('Challenge sent', `<div class="fhead">${avatarSVG(p.avatar, 56)}<div><b>Waiting for ${esc(p.display_name)}…</b><small>${lenTxt(len)}${rated ? ' · rated' : ''}. Open for 15 minutes. If you leave this screen it stays in your Requests, and the match opens when they accept.</small></div></div><div class="pwSpin"></div>`, [{ label: 'Cancel challenge', v: 'cancel' }, { label: 'Wait in background', v: 'bg', cls: 'primary' }]);
+  if (v === 'cancel' && NET.outgoing === id) { NET.outgoing = null; clearInterval(NET.chPoll); await SB.rpc('respond_challenge', { p_id: id, p_action: 'cancel' }); loadRequests(); }
 }
 async function onChallenge(c, dir) {
   if (!c) return;
@@ -246,18 +247,59 @@ async function onChallenge(c, dir) {
     return;
   }
   if (c.status !== 'pending' || new Date(c.expires_at) < new Date()) { if (NET.incoming === c.id) { NET.incoming = null; $('modalWrap').classList.remove('open'); } return; }
-  if (NET.incoming === c.id) return;
-  NET.incoming = c.id;
+  if (NET.incoming === c.id || NET.seenIncoming.has(c.id)) return;
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { loadRequests(); return; } // mid-match: it waits in Requests
+  NET.incoming = c.id; NET.seenIncoming.add(c.id);
   const p = await getProfile(c.from_user);
   SFX.cube(); buzz(60);
   const v = await modal('Challenge!', `<div class="fhead">${avatarSVG(p && p.avatar, 64)}<div><b>${esc(p ? p.display_name : 'A friend')} challenges you</b><small>${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'}</small></div></div>`,
-    [{ label: 'Decline', v: 'no' }, { label: 'Accept', v: 'yes', cls: 'primary' }]);
+    [{ label: 'Later', v: 'later' }, { label: '✕ Decline', v: 'no' }, { label: '✓ Accept', v: 'yes', cls: 'primary' }]);
   if (NET.incoming !== c.id) return;
   NET.incoming = null;
-  if (v === 'no') { await SB.rpc('respond_challenge', { p_id: c.id, p_action: 'decline' }); notifyPush('declined', { challenge_id: c.id }); return; }
-  const { data, error } = await SB.functions.invoke('game', { body: { action: 'accept', challenge_id: c.id, seed: randSeed() } });
+  if (v === 'no') return declineChallenge(c.id);
+  if (v === 'yes') return acceptChallenge(c.id);
+}
+async function declineChallenge(id) {
+  await SB.rpc('respond_challenge', { p_id: id, p_action: 'decline' });
+  notifyPush('declined', { challenge_id: id });
+  loadRequests();
+}
+// one live match at a time: if you're in one, offer to go back to it instead
+async function liveMatchGuard() {
+  const now = Date.now();
+  const live = (NET.myGames || []).find(g => now - new Date(g.updated_at) < 15 * 60000 && !(ONLINE && ONLINE.game.id === g.id && ONLINE.game.status !== 'active'));
+  if (!live) return true;
+  const opp = NET.profiles[live.white === ME.id ? live.black : live.white];
+  const v = await modal('You\'re in a match', `<p>You have a live match with ${esc(opp ? opp.display_name : 'someone')}. Finish it, or ask to cancel it from the game menu, before starting another.</p>`,
+    [{ label: 'Close', v: 0 }, { label: 'Go to match', v: 'go', cls: 'primary' }]);
+  if (v === 'go') openOnlineGame(live.id);
+  return false;
+}
+async function acceptChallenge(id) {
+  await loadGames();
+  if (!await liveMatchGuard()) return;
+  const { data, error } = await SB.functions.invoke('game', { body: { action: 'accept', challenge_id: id, seed: randSeed() } });
+  loadRequests();
   if (error || !data || !data.game) { toast((data && data.error) || 'That challenge expired'); return; }
   await openOnlineGame(data.game.id, data.game);
+}
+async function cancelChallenge(id) {
+  if (NET.outgoing === id) { NET.outgoing = null; clearInterval(NET.chPoll); }
+  await SB.rpc('respond_challenge', { p_id: id, p_action: 'cancel' });
+  loadRequests();
+}
+// ----- requests: incoming and outgoing challenges (friend requests come from loadFriends) -----
+async function loadRequests() {
+  if (!SB || !ME || !MYPROF) return;
+  const { data } = await SB.from('challenges').select('*').eq('status', 'pending').gt('expires_at', new Date().toISOString()).or(`to_user.eq.${ME.id},from_user.eq.${ME.id}`).order('created_at', { ascending: false }).limit(20);
+  const rows = data || [];
+  for (const c of rows) await getProfile(c.to_user === ME.id ? c.from_user : c.to_user);
+  NET.chIn = rows.filter(c => c.to_user === ME.id);
+  NET.chOut = rows.filter(c => c.from_user === ME.id);
+  NET.incomingCount = NET.chIn.length;
+  renderTabbar(CUR);
+  if (CUR === 'lobby' && NET.tab === 'play') renderLobby();
+  if (CUR === 'home') renderHome();
 }
 
 // ----- online game: the local board always shows you as White at the bottom -----

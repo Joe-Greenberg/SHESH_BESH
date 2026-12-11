@@ -39,7 +39,7 @@ function renderInbox() {
   $('inboxBody').onclick = e => {
     const r = e.target.closest('[data-n]'); if (!r) return;
     const n = items.find(x => String(x.id) === r.dataset.n); if (!n) return;
-    if (n.kind === 'challenge' || n.kind === 'declined') go('lobby');
+    if (n.kind === 'challenge' || n.kind === 'declined') { NET.tab = 'play'; go('lobby'); }
     else if (n.kind === 'friend') { NET.tab = 'friends'; go('lobby'); }
     else if (n.kind === 'item') { const it = n.data && n.data.item; openShop(it ? it.split(':')[0] : 'board'); }
     else if (n.kind === 'badge') go('profile');

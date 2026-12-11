@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
     if (b.type === 'challenge') {
       const { data: c } = await admin.from('challenges').select('to_user,from_user,match_to,status').eq('id', b.challenge_id).maybeSingle();
       if (!c || c.from_user !== me || c.status !== 'pending') return json({ sent: 0 });
-      return json({ sent: await sendTo([c.to_user], { title: `${my} challenges you`, body: `${lenTxt(c.match_to)[0].toUpperCase()}${lenTxt(c.match_to).slice(1)}. Open the app within 2 minutes to accept.`, url: '/#lobby', tag: 'challenge' }) });
+      return json({ sent: await sendTo([c.to_user], { title: `${my} challenges you`, body: `${lenTxt(c.match_to)[0].toUpperCase()}${lenTxt(c.match_to).slice(1)}. Open the app within 15 minutes to accept.`, url: '/#lobby', tag: 'challenge' }) });
     }
     if (b.type === 'declined') {
       const { data: c } = await admin.from('challenges').select('to_user,from_user,status').eq('id', b.challenge_id).maybeSingle();

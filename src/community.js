@@ -115,6 +115,7 @@ async function seatTaken(seat) {
   await openOnlineGame(seat.game_id);
 }
 async function postSeat(kind, len, rated) {
+  await loadGames(); if (!await liveMatchGuard()) return;
   NET.quickLen = len; logEvent(kind === 'quick' ? 'quick_match' : 'post_game', { len });
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'post_seat', kind, match_to: len, rated, seed: randSeed() } });
   if (error) { toast(await fnErr(error)); return; }
@@ -128,6 +129,7 @@ async function postSeat(kind, len, rated) {
 }
 async function cancelMySeat() { NET.mySeat = null; clearInterval(NET.seatPoll); await SB.rpc('cancel_seat'); loadSeats(); }
 async function takeSeat(id) {
+  await loadGames(); if (!await liveMatchGuard()) return;
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { toast('Finish your current match first'); return; }
   logEvent('take_game');
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'take_seat', seat_id: id, seed: randSeed() } });
@@ -189,8 +191,23 @@ function gameRow(g, mineView) {
   }
   return `<button class="frow" data-watch="${g.id}"><span class="fav duo">${avatarSVG(W && W.avatar, 30)}${avatarSVG(B && B.avatar, 30)}</span><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${lenTxt(g.match_to)} · ${st.score ? st.score[0] + '–' + st.score[1] : ''}</small></span><span class="fgo">Watch</span></button>`;
 }
+function requestsHTML(compact) {
+  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? 'under a minute left' : m + ' min left'; };
+  const rows = [];
+  for (const c of NET.chIn || []) { const p = NET.profiles[c.from_user]; if (!p) continue;
+    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
+  for (const p of NET.pending || []) rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>🤝 ${esc(p.display_name)}</b><small>Friend request · ${Math.round(p.rating)}</small></span><button class="b small ghost rq" data-fdec="${p.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-facc="${p.id}" aria-label="Accept">✓</button></div>`);
+  if (!compact) {
+    for (const c of NET.chOut || []) { const p = NET.profiles[c.to_user]; if (!p) continue;
+      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${lenTxt(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
+    for (const p of NET.sent || []) rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You sent a friend request</small></span><button class="b small ghost" data-funsend="${p.id}">Cancel</button></div>`);
+  }
+  return rows;
+}
 function playPane() {
   let h = '';
+  const req = requestsHTML(false);
+  if (req.length) h += `<div class="sect"><h3>Requests</h3><div class="card flush">${req.join('')}</div></div>`;
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') h += `<button class="contCard" id="lResume"><span class="pulseDot"></span><span><b>Back to your match vs ${esc(ONLINE.opp.display_name)}</b><small>${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>`;
   const others = NET.myGames.filter(g => !ONLINE || ONLINE.game.id !== g.id);
   if (others.length) h += `<div class="sect"><h3>Your matches</h3><div class="card flush">${others.map(g => gameRow(g, true)).join('')}</div></div>`;
@@ -236,12 +253,12 @@ function personRow(p, right, sub) {
 }
 function friendsPane() {
   let h = '';
-  if (NET.pending.length) h += `<div class="sect"><h3>Friend requests</h3><div class="card flush">${NET.pending.map(p => personRow(p, `<button class="b small primary" data-facc="${p.id}">Accept</button><button class="b small ghost" data-fdec="${p.id}" aria-label="Decline">✕</button>`)).join('')}</div></div>`;
+  const fr = requestsHTML(false).filter(r => r.includes('data-facc') || r.includes('data-funsend'));
+  if (fr.length) h += `<div class="sect"><h3>Friend requests</h3><div class="card flush">${fr.join('')}</div></div>`;
   const list = NET.friends.slice().sort((a, b) => (isPlaying(b.id) || isOn(b.id)) - (isPlaying(a.id) || isOn(a.id)) || a.display_name.localeCompare(b.display_name));
   h += `<div class="sect"><h3>Friends${list.length ? ` · ${list.filter(p => isOn(p.id)).length} online` : ''}</h3><div class="card flush">`;
   h += list.length ? list.map(p => personRow(p, isPlaying(p.id) ? `<button class="b small" data-watchp="${p.id}">Watch</button>` : `<button class="b small primary" data-chal="${p.id}">Challenge</button>`)).join('') : `<p class="mnote pad">No friends yet. Find people in Players, or send your link.</p>`;
   h += `</div></div>`;
-  if ((NET.sent || []).length) h += `<div class="sect"><h3>Requests you sent</h3><div class="card flush">${NET.sent.map(p => personRow(p, `<button class="b small ghost" data-funsend="${p.id}">Cancel</button>`, '')).join('')}</div></div>`;
   h += `<div class="row3"><button class="b" id="oAdd">Add by username</button><button class="b" id="oLink">Share my link</button><button class="b" id="oRank">Rankings</button></div>`;
   return h;
 }
@@ -284,6 +301,9 @@ function bindLobby() {
   pane.onclick = async e => {
     const t = k => e.target.closest('[data-' + k + ']');
     let el;
+    if ((el = t('chyes'))) { el.disabled = true; return acceptChallenge(el.dataset.chyes); }
+    if ((el = t('chno'))) { el.disabled = true; return declineChallenge(el.dataset.chno); }
+    if ((el = t('chcancel'))) { el.disabled = true; return cancelChallenge(el.dataset.chcancel); }
     if ((el = t('seat'))) return takeSeat(el.dataset.seat);
     if ((el = t('game'))) return openOnlineGame(el.dataset.game);
     if ((el = t('watch'))) return openWatch(el.dataset.watch);

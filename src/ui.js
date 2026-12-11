@@ -1419,6 +1419,7 @@ function renderHome() {
       <button class="iconBtn" id="hGear" aria-label="Settings">${icon('gear', 22)}</button>
     </div>
     <div class="brand"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
+    ${MYPROF && typeof requestsHTML === 'function' && requestsHTML(true).length ? `<div class="sect"><h3>Requests</h3><div class="card flush" id="hReq">${requestsHTML(true).slice(0, 3).join('')}</div></div>` : ''}
     ${inProg ? `<button class="contCard" id="hContinue"><span class="pulseDot"></span><span><b>${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}</b><small>${ONLINE ? 'Online' : settings.mode === 'ai' ? 'vs Computer' : 'Pass & play'} · ${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>` : ''}
     <button class="modeCard gold" id="hOnline"><span class="mIcon">${icon('globe', 26)}</span><span class="mText"><b>Play online</b><small>${!onlineAvailable() ? 'Available in the installed app' : !ME ? 'Live matches with friends · invite only' : onlineCount ? `${onlineCount} friend${onlineCount > 1 ? 's' : ''} online now` : 'Live matches with friends'}</small></span>${icon('chev', 20)}</button>
     <div class="modeCard col">
@@ -1429,6 +1430,14 @@ function renderHome() {
     </div>
     <button class="modeCard" id="hPlayPP"><span class="mIcon">${icon('pass', 26)}</span><span class="mText"><b>Pass &amp; play</b><small>Two players, one phone</small></span>${icon('chev', 20)}</button>`;
   $('hMe').onclick = () => go('profile');
+  if ($('hReq')) $('hReq').onclick = async e => {
+    const t = k => e.target.closest('[data-' + k + ']'); let el;
+    if ((el = t('chyes'))) { el.disabled = true; return acceptChallenge(el.dataset.chyes); }
+    if ((el = t('chno'))) { el.disabled = true; return declineChallenge(el.dataset.chno); }
+    if ((el = t('facc'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.facc, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: el.dataset.facc }); return afterFriendChange(); }
+    if ((el = t('fdec'))) { el.disabled = true; await SB.rpc('friend_respond', { p_user: el.dataset.fdec, p_accept: false }); return afterFriendChange(); }
+    if ((el = t('player'))) return openPlayer(el.dataset.player);
+  };
   $('hGear').onclick = () => go('profile');
   if ($('hRank')) $('hRank').onclick = () => openRankings();
   bindBells();
