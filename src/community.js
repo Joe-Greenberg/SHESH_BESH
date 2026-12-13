@@ -257,8 +257,8 @@ function personRow(p, right, sub) {
 }
 function friendsPane() {
   let h = '';
-  const fr = requestsHTML(false).filter(r => r.includes('data-facc') || r.includes('data-funsend'));
-  if (fr.length) h += `<div class="sect"><h3>Friend requests</h3><div class="card flush">${fr.join('')}</div></div>`;
+  const fr = requestsHTML(false);
+  if (fr.length) h += `<div class="sect"><h3>Requests</h3><div class="card flush">${fr.join('')}</div></div>`;
   const list = NET.friends.slice().sort((a, b) => (isPlaying(b.id) || isOn(b.id)) - (isPlaying(a.id) || isOn(a.id)) || a.display_name.localeCompare(b.display_name));
   h += `<div class="sect"><h3>Friends${list.length ? ` · ${list.filter(p => isOn(p.id)).length} online` : ''}</h3><div class="card flush">`;
   h += list.length ? list.map(p => personRow(p, vsMe(p.id) ? `<button class="b small primary" data-game="${vsMe(p.id)}">Go to match</button>` : isPlaying(p.id) ? `<button class="b small" data-watchp="${p.id}">Watch</button>` : `<button class="b small primary" data-chal="${p.id}">Challenge</button>`)).join('') : `<p class="mnote pad">No friends yet. Find people in Players, or send your link.</p>`;

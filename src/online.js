@@ -159,6 +159,11 @@ async function startNet() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges', filter: `from_user=eq.${ME.id}` }, e => { loadRequests(); onChallenge(e.new, 'out'); })
     .subscribe();
   await loadRequests();
+  // live updates can drop while the phone sleeps: refresh requests when the app comes back and every 30 seconds
+  if (!NET.reqPoll) {
+    NET.reqPoll = setInterval(() => { if (!document.hidden) loadRequests(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadRequests(); if (typeof loadGames === 'function') loadGames().catch(() => { }); } });
+  }
   startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
 }
 function teardownNet() {
@@ -217,6 +222,9 @@ function challengeSetup(p) {
   $('cSend').onclick = () => { overlayOpen('profileWrap', false); sendChallenge(p, len, rated); };
 }
 async function sendChallenge(p, len, rated) {
+  // they already challenged you: accept theirs instead of crossing challenges
+  const { data: theirs } = await SB.from('challenges').select('id').eq('from_user', p.id).eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
+  if (theirs && theirs[0]) { toast(`${p.display_name} already challenged you. Starting it.`); return acceptChallenge(theirs[0].id); }
   await loadGames(); if (!await liveMatchGuard()) return;
   lastChallenge = { opp: p.id, len, rated };
   const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
