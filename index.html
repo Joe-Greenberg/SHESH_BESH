@@ -3943,6 +3943,10 @@ async function finishOnlineMatch() {
 async function onlineRematch() {
   if (!ONLINE) return;
   const g = ONLINE.game, opp = ONLINE.opp;
+  // the rematch may already have started (they accepted ours, or both of us pressed at once): just go to it
+  await loadGames().catch(() => { });
+  const started = (NET.myGames || []).find(x => x.id !== g.id && (x.white === opp.id || x.black === opp.id));
+  if (started) { $('modalWrap').classList.remove('open'); return openOnlineGame(started.id); }
   // if they already asked for a rematch, pressing Rematch accepts theirs instead of sending a second request
   const { data: theirs } = await SB.from('challenges').select('id').eq('from_user', opp.id).eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (theirs && theirs[0]) { NET.incoming = null; $('modalWrap').classList.remove('open'); return acceptChallenge(theirs[0].id); }
