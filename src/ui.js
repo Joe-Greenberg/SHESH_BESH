@@ -356,31 +356,31 @@ function applyPath(path) {
   layoutAll(true); render();
 }
 
-// ---------- decided races finish themselves ----------
-// Only once the race is mathematically decided do the moves play themselves. Players always roll their own dice.
-let autoKey = '', autoT = null, toldDecided = false;
-function myTurnHere() {
-  if (!G || isAI(G.turn)) return false;
-  if (ONLINE) return !ONLINE.spectator && G.turn === 0 && ONLINE.game.status === 'active' && !ONLINE.busy;
-  return true;
-}
+// ---------- decided races end on the spot ----------
+// Once no dice can change the result (see raceDecided), the winner's checkers come off, the game is scored,
+// and a match moves on to its next game. Online the server checks the same rule before it scores anything.
+let autoKey = '', autoT = null;
 function autoTick() {
-  if (CUR !== 'game' || !myTurnHere()) return;
-  const key = [G.phase, G.turn, G.dice, G.played.length, G.s.off, ONLINE ? ONLINE.game.version : ''].join('|');
+  if (CUR !== 'game' || !G || G.phase !== 'preroll' || G.offerFrom != null || isContact(G.s)) return;
+  if (ONLINE && (ONLINE.spectator || ONLINE.game.status !== 'active')) return;
+  const w = raceDecided(G.s, G.turn); if (w < 0) return;
+  const key = [G.turn, G.s.off, ONLINE ? ONLINE.game.version : G.gid].join('|');
   if (key === autoKey) return;
   autoKey = key; clearTimeout(autoT);
-  if (isContact(G.s)) { toldDecided = false; return; }
-  if (G.phase === 'preroll' && !G.offerFrom && raceDecided(G.s, G.turn) >= 0) {
-    if (!toldDecided) { toldDecided = true; toast('The race is decided. Roll and your moves play themselves.'); }
-  } else if (G.phase === 'moving' && !G.played.length && need() > 0 && raceDecided(G.turnStart || G.s, G.turn) >= 0) {
-    const pl = decidedPick(G.s, G.turn, G.dice[0], G.dice[1]);
-    if (!pl) return;
-    autoT = setTimeout(() => {
-      if (autoKey !== key) return;
-      G.sel = null; G.dests = null; applyPath(pl.moves);
-      autoT = setTimeout(() => { if (G.phase === 'moving' && need() === 0) done(); }, 550);
-    }, 450);
-  }
+  toast('The game is mathematically decided');
+  // online: the player to roll claims it at once; the other phone steps in if that doesn't happen
+  autoT = setTimeout(() => {
+    if (autoKey !== key || G.phase !== 'preroll') return;
+    if (ONLINE) { if (!ONLINE.busy) onlineAct('claim'); return; }
+    claimDecided(w);
+  }, ONLINE && G.turn !== 0 ? 3500 : 900);
+}
+function claimDecided(w) {
+  const l = 1 - w, type = G.s.off[l] > 0 ? 1 : 2;
+  for (let i = 0; i < 24; i++) if (w === 0 ? G.s.pts[i] > 0 : G.s.pts[i] < 0) G.s.pts[i] = 0;
+  G.s.off[w] = 15;
+  vis = buildVis(G.s); layoutAll(true);
+  endGame(w, type, false);
 }
 
 // dice order: the leftmost die not yet played is the one a tap uses

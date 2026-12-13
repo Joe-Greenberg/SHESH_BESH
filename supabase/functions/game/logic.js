@@ -1,3 +1,4 @@
+import { raceDecided, bearReady } from './bearoff.js';
 // Backgammon rules + online game logic (server). White = 0 (+, moves 23->0), Black = 1 (-, moves 0->23).
 const BAR = 24, OFF = 25;
 function newState() {
@@ -236,6 +237,18 @@ async function act(st, p, action, data, ctx) {
       st.last = { type: 'drop', p };
       const w = st.offerFrom; st.offerFrom = null;
       await endGame(st, w, 'drop', st.cube.v, ctx);
+      return;
+    }
+    case 'claim': { // the race is mathematically decided: bear the winner off and score it
+      need(st.phase === 'preroll' && st.offerFrom == null, 'Only before rolling');
+      await bearReady();
+      const r = raceDecided(boardOf(st), st.turn);
+      need(r, 'The race is not decided yet');
+      for (let i = 0; i < 24; i++) if (r.winner === 0 ? st.pts[i] > 0 : st.pts[i] < 0) st.pts[i] = 0;
+      st.off[r.winner] = 15;
+      ctx.events.push({ type: 'decided', player: r.winner, payload: { type: r.type } });
+      st.last = { type: 'decided', p: r.winner };
+      await endGame(st, r.winner, r.type, st.cube.v * r.type, ctx);
       return;
     }
     case 'resign': {
