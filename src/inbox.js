@@ -45,5 +45,5 @@ function renderInbox() {
     else if (n.kind === 'badge') go('profile');
     else if (n.kind === 'rating') openRankings();
   };
-  if (NET.inbox.unread) { NET.inbox.unread = 0; for (const n of items) n.read_at = n.read_at || new Date().toISOString(); SB.rpc('mark_notifications_read'); bellUpdate(); }
+  if (NET.inbox.unread) { NET.inbox.unread = 0; for (const n of items) n.read_at = n.read_at || new Date().toISOString(); SB.rpc('mark_notifications_read').then(() => { }, () => { }); bellUpdate(); }
 }

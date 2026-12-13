@@ -357,8 +357,7 @@ function applyPath(path) {
 }
 
 // ---------- decided races finish themselves ----------
-// Only once the race is mathematically decided (the loser already has a checker off and can't finish in time even
-// rolling 6-6 every turn, while the winner finishes in time even with the worst dice) do the rolls and moves play themselves.
+// Only once the race is mathematically decided do the moves play themselves. Players always roll their own dice.
 let autoKey = '', autoT = null, toldDecided = false;
 function myTurnHere() {
   if (!G || isAI(G.turn)) return false;
@@ -372,8 +371,7 @@ function autoTick() {
   autoKey = key; clearTimeout(autoT);
   if (isContact(G.s)) { toldDecided = false; return; }
   if (G.phase === 'preroll' && !G.offerFrom && raceDecided(G.s, G.turn) >= 0) {
-    if (!toldDecided) { toldDecided = true; toast('The race is decided. Finishing it automatically.'); }
-    autoT = setTimeout(() => { if (autoKey === key && G.phase === 'preroll') doRoll(); }, 700);
+    if (!toldDecided) { toldDecided = true; toast('The race is decided. Roll and your moves play themselves.'); }
   } else if (G.phase === 'moving' && !G.played.length && need() > 0 && raceDecided(G.turnStart || G.s, G.turn) >= 0) {
     const pl = decidedPick(G.s, G.turn, G.dice[0], G.dice[1]);
     if (!pl) return;

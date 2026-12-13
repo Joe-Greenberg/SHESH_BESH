@@ -28,9 +28,9 @@ function trackPresence() {
 document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
   clearInterval(NET.beat);
-  SB.rpc('touch');
+  SB.rpc('touch').then(() => { }, () => { });
   logEvent('app_open', { standalone: !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches) });
-  NET.beat = setInterval(() => { if (!document.hidden && ME) SB.rpc('touch'); }, 45000);
+  NET.beat = setInterval(() => { if (!document.hidden && ME) SB.rpc('touch').then(() => { }, () => { }); }, 45000);
   NET.seatSub = SB.channel('seats')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'open_seats' }, e => onSeatChange(e))
     .subscribe();
