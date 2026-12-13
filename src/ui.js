@@ -1425,7 +1425,8 @@ function renderOnlineResult(el) {
     <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
     <div class="rAcc">${v ? (v.ok ? `Dice verified ✓ (${v.rolls} rolls checked against the revealed seed)` : 'Dice check failed: tell Joe') : ''}</div>
     <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
-    <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
+    ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
+    <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
     <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
   el.classList.add('open');
   el.onclick = e => {

@@ -249,6 +249,7 @@ async function onChallenge(c, dir) {
   if (c.status !== 'pending' || new Date(c.expires_at) < new Date()) { if (NET.incoming === c.id) { NET.incoming = null; $('modalWrap').classList.remove('open'); } return; }
   if (NET.incoming === c.id || NET.seenIncoming.has(c.id)) return;
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { loadRequests(); return; } // mid-match: it waits in Requests
+  if (ONLINE && ONLINE.game.status !== 'active' && ONLINE.opp && c.from_user === ONLINE.opp.id) { NET.seenIncoming.add(c.id); loadRequests(); SFX.cube(); buzz(60); return; } // shown on the result card
   NET.incoming = c.id; NET.seenIncoming.add(c.id);
   const p = await getProfile(c.from_user);
   SFX.cube(); buzz(60);
@@ -300,6 +301,7 @@ async function loadRequests() {
   renderTabbar(CUR);
   if (CUR === 'lobby' && NET.tab === 'play') renderLobby();
   if (CUR === 'home') renderHome();
+  if (ONLINE && G && G.phase === 'over' && !G.resultHidden) renderResult();
 }
 
 // ----- online game: the local board always shows you as White at the bottom -----
@@ -490,6 +492,9 @@ async function finishOnlineMatch() {
 async function onlineRematch() {
   if (!ONLINE) return;
   const g = ONLINE.game, opp = ONLINE.opp;
+  // if they already asked for a rematch, pressing Rematch accepts theirs instead of sending a second request
+  const { data: theirs } = await SB.from('challenges').select('id').eq('from_user', opp.id).eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
+  if (theirs && theirs[0]) { NET.incoming = null; $('modalWrap').classList.remove('open'); return acceptChallenge(theirs[0].id); }
   await sendChallenge(opp, g.match_to, g.rated);
 }
 async function resignOnline() {
