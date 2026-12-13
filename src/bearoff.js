@@ -13,15 +13,28 @@ function bearIndex() {
 }
 function homeCounts(s, p) { const h = []; for (let k = 0; k < 6; k++) h.push(p === 0 ? Math.max(0, s.pts[k]) : Math.max(0, -s.pts[23 - k])); return h; }
 function worstTurns(s, p) { return BEAR_W.charCodeAt(bearIndex().get(homeCounts(s, p).join(','))) - 48; }
-// The race is decided (and the points can't change) when the loser already has a checker off and can't finish
-// in time even rolling 6-6 every turn, while the winner finishes in time even with the worst dice. Returns the winner or -1.
+// The race is decided when no dice can change the result or the points. Returns the winner or -1.
+//  - single game: the loser already has a checker off and can't finish in time even rolling 6-6 every turn
+//  - gammon: the loser can't even get one checker off in time, even with 6-6 every turn, and has no checker left in the
+//    winner's home board (so a backgammon is impossible)
+// In both cases the winner must finish in time even with the worst possible dice.
+function loserPos(s, p, k) { return p === 0 ? (s.pts[k - 1] > 0 ? s.pts[k - 1] : 0) : (s.pts[24 - k] < 0 ? -s.pts[24 - k] : 0); } // checkers on p's point k
 function raceDecided(s, toRoll) {
   if (isContact(s)) return -1;
   for (const L of [0, 1]) {
     const T = 1 - L;
-    if (!allHome(s, L) || !allHome(s, T) || s.off[T] < 1 || s.off[L] >= 15) continue;
-    const W = worstTurns(s, L), B = Math.ceil((15 - s.off[T]) / 4);
-    if (toRoll === L ? B >= W : B > W) return L;
+    if (!allHome(s, L) || s.off[L] >= 15 || s.bar[T]) continue;
+    const W = worstTurns(s, L);
+    const turnsT = toRoll === L ? W - 1 : W; // turns the loser gets before the winner is done
+    if (s.off[T] >= 1) {
+      if (allHome(s, T) && Math.ceil((15 - s.off[T]) / 4) > turnsT) return L;
+      continue;
+    }
+    let inWinnerHome = 0, outside = 0, low = 0;
+    for (let k = 1; k <= 24; k++) { const n = loserPos(s, T, k); if (!n) continue; if (k >= 19) inWinnerHome += n; if (k > 6) outside += n * (k - 6); else if (!low) low = k; }
+    if (inWinnerHome) continue;
+    const firstOff = Math.ceil((outside + (low || 1)) / 24); // fewest turns to bear off even one checker
+    if (firstOff > turnsT) return L;
   }
   return -1;
 }
