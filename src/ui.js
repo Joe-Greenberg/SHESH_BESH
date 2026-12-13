@@ -357,7 +357,7 @@ function applyPath(path) {
 }
 
 // ---------- auto bear-off ----------
-// With nothing left to hit, your bear-off plays itself. Once the race is mathematically decided, the rolls play themselves too.
+// With nothing left to hit, your bear-off plays itself. You always roll yourself.
 let autoKey = '', autoT = null, wasDecided = false, toldDecided = false;
 function myTurnHere() {
   if (!G || isAI(G.turn)) return false;
@@ -378,9 +378,7 @@ function autoTick() {
       G.sel = null; G.dests = null; applyPath(pl.moves);
       autoT = setTimeout(() => { if (G.phase === 'moving' && need() === 0) done(); }, 550);
     }, 450);
-  } else if (G.phase === 'preroll' && !G.offerFrom && (wasDecided = raceDecided(G.s, G.turn) >= 0)) {
-    if (!toldDecided) { toldDecided = true; toast('The race is decided. Finishing it automatically.'); }
-    autoT = setTimeout(() => { if (autoKey === key && G.phase === 'preroll') doRoll(); }, 700);
+
   }
 }
 
@@ -1566,7 +1564,7 @@ function renderProfileScreen() {
       <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
       <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
       <label class="t">Dice</label><div class="seg" id="sDice"><button data-v="board" class="${settings.diceSpot !== 'top' ? 'on' : ''}">On the board</button><button data-v="top" class="${settings.diceSpot === 'top' ? 'on' : ''}">Top corner</button></div>
-      <label class="toggle"><input type="checkbox" id="sAutoBear" ${settings.autoBear !== false ? 'checked' : ''}><span></span>Auto bear-off (plays your bear-off when nothing can be hit, and finishes a race that's already decided)</label>
+      <label class="toggle"><input type="checkbox" id="sAutoBear" ${settings.autoBear !== false ? 'checked' : ''}><span></span>Auto bear-off (plays your bear-off when nothing can be hit; you still roll)</label>
       <label class="toggle"><input type="checkbox" id="sTapMove" ${settings.tapMove !== 'pick' ? 'checked' : ''}><span></span>One-tap moves (tap a checker to move it by the left die; tap the dice to swap)</label>
       <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
