@@ -45,6 +45,7 @@ function adminHTML(d) {
   const members = (d.members || []).slice().sort((a, b) => ADM.sort === 'last_seen' ? new Date(b.last_seen) - new Date(a.last_seen) : (b[ADM.sort] || 0) - (a[ADM.sort] || 0));
   const th = (k, l) => `<th data-sort="${k}" class="${ADM.sort === k ? 'on' : ''}">${l}</th>`;
   return `
+  ${versionsHTML()}
   <div class="adGrid">
     ${tile(fmtN(T.members), 'Members', `${fmtN(T.online_now)} online now`)}
     ${tile(fmtN(T.active_1d), 'Active today', `${fmtN(T.active_7d)} this week`)}
@@ -136,4 +137,14 @@ function bindPeople() {
       toast(error ? error.message : p.banned ? 'Access restored' : 'Access removed'); loadPeople();
     }
   };
+}
+
+// who has the app open right now, and whether they're on the latest version
+function versionsHTML() {
+  const ids = Object.keys(NET.presMeta || {});
+  if (!ids.length) return '';
+  const rows = ids.map(id => { const m = NET.presMeta[id], p = NET.profiles[id];
+    const cur = m.build === APP_BUILD;
+    return `<div class="frow"><span class="fname"><b>${esc(p ? p.display_name : id === ME.id ? 'You' : 'Player')}</b><small>${m.build ? 'version ' + esc(m.build.slice(0, 6)) : 'old version (before auto-update)'}</small></span><span class="st ${cur ? 'on' : 'play'}">${cur ? 'Up to date' : 'Out of date'}</span></div>`; }).join('');
+  return `<div class="sect"><h3>Online now · app versions</h3><div class="card flush">${rows}</div><p class="mnote">Everyone on the auto-updating version gets new releases on their own within a few minutes (after any game in progress).</p></div>`;
 }

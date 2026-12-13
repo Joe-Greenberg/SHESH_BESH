@@ -1735,4 +1735,36 @@ function openMenu() {
   initEngine();
   initOnline().catch(e => console.warn('online unavailable', e));
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => { });
+  startUpdater();
+}
+
+// ---------- staying up to date ----------
+// The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
+// every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
+const APP_BUILD = '__APP_BUILD__';
+let updateReady = false;
+function busyPlaying() {
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
+  return CUR === 'game' && G && G.phase !== 'over' && !ONLINE && G.rec && G.rec.length > 0;
+}
+async function checkUpdate() {
+  if (APP_BUILD.startsWith('__') || document.hidden) return;
+  try {
+    const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
+    const v = await r.json();
+    if (v.build && v.build !== APP_BUILD) { updateReady = true; applyUpdate(); }
+  } catch (e) { }
+}
+function applyUpdate() {
+  if (!updateReady) return;
+  if (busyPlaying()) { if (!applyUpdate.told) { applyUpdate.told = true; toast('An update is ready. It installs when this game ends.'); } return; }
+  try { sessionStorage.setItem('bg-updated', '1'); } catch (e) { }
+  location.reload();
+}
+function startUpdater() {
+  try { if (sessionStorage.getItem('bg-updated')) { sessionStorage.removeItem('bg-updated'); setTimeout(() => toast('Updated to the latest version'), 800); } } catch (e) { }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+  setInterval(checkUpdate, 5 * 60000);
+  setInterval(applyUpdate, 5000);
+  setTimeout(checkUpdate, 3000);
 }

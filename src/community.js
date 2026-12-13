@@ -23,7 +23,7 @@ async function fnErr(error) { try { const j = await error.context.json(); return
 // ----- presence and heartbeat -----
 function trackPresence() {
   if (!NET.presence || !ME) return;
-  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null, watching: ONLINE && ONLINE.spectator ? ONLINE.game.id : null }).catch(() => { });
+  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null, watching: ONLINE && ONLINE.spectator ? ONLINE.game.id : null, build: APP_BUILD }).catch(() => { });
 }
 document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
