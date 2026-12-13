@@ -149,7 +149,7 @@ async function startNet() {
     const st = NET.presence.presenceState();
     NET.online = new Set(Object.keys(st)); NET.presMeta = {};
     for (const k in st) NET.presMeta[k] = st[k][st[k].length - 1] || {};
-    refreshFriendsUI();
+    refreshFriendsUI(); renderWatchers();
   }).subscribe(s => { if (s === 'SUBSCRIBED') trackPresence(); });
   NET.frSub = SB.channel('fr-' + ME.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends().then(refreshFriendsUI))

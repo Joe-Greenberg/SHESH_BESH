@@ -23,7 +23,7 @@ async function fnErr(error) { try { const j = await error.context.json(); return
 // ----- presence and heartbeat -----
 function trackPresence() {
   if (!NET.presence || !ME) return;
-  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
+  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null, watching: ONLINE && ONLINE.spectator ? ONLINE.game.id : null }).catch(() => { });
 }
 document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
@@ -446,4 +446,18 @@ function bindChat() {
   $('chatQuick').onclick = e => { const q = e.target.dataset.q; if (q) sendChat(q); };
   $('chatSend').onclick = () => { sendChat($('chatInput').value); $('chatInput').value = ''; };
   $('chatInput').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('chatSend').click(); } };
+}
+
+// ----- who is watching this match -----
+function watchersOf(gameId) { return Object.keys(NET.presMeta || {}).filter(id => NET.presMeta[id].watching === gameId && id !== (ME && ME.id)); }
+function renderWatchers() {
+  const el = $('watchChip'); if (!el) return;
+  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [];
+  el.hidden = !ids.length;
+  if (!ids.length) return;
+  el.innerHTML = `${icon('eye', 14)}<span>${ids.length} watching</span>`;
+  el.onclick = async () => {
+    const ps = await Promise.all(ids.map(id => getProfile(id)));
+    modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
+  };
 }

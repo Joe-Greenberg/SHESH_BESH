@@ -282,6 +282,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 @keyframes diceWait{0%{transform:rotate(0)}50%{transform:rotate(18deg) translateY(-2px)}100%{transform:rotate(0)}}
 header #dicebox{cursor:pointer;width:auto;min-width:72px;padding:0 8px}header #dicebox .die{width:30px;height:30px}header #dicebox .die.next{filter:drop-shadow(0 0 4px #f2c14e)}header #dicebox .die.used{opacity:.35}
 .lcNote{margin-top:6px;font-size:12px;color:var(--muted);font-weight:400}
+.watchChip{position:absolute;z-index:4;top:6px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(10,16,14,.72);color:var(--ink);font:inherit;font-size:12px;font-weight:600;backdrop-filter:blur(6px)}
 /* calmer home */
 .brand.slim .hero{max-height:230px}.brand.slim .hero .sboard{margin-top:0}.brand.slim h1{font-size:28px;padding:30px 0 10px}
 .reqPill{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 16px;border-radius:14px;border:1px solid rgba(242,193,78,.35);background:rgba(242,193,78,.08);color:var(--ink);font:inherit;font-weight:600;font-size:14px}
@@ -403,7 +404,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
       <div class="pl" id="pl0"><span class="av" id="av0"></span><span class="nm" id="nm0">You</span><span class="sc" id="sc0">0</span><span class="pip" id="pip0"></span></div>
     </div>
   </header>
-  <main><div class="dicebox" id="dicebox" aria-live="polite" aria-label="Dice: tap to swap which die moves first"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
+  <main><button class="watchChip" id="watchChip" hidden></button><div class="dicebox" id="dicebox" aria-live="polite" aria-label="Dice: tap to swap which die moves first"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
   <div class="statusRow"><button class="icon chatBtn" id="chatBtn" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18.5 3.5 21l.6-4A8 8 0 1 1 7.5 19.5Z"/></svg><i id="chatBadge" hidden></i></button><div id="status"></div><div id="chatBubble"></div></div>
   <div id="controls"></div>
 </div>
@@ -1968,6 +1969,7 @@ function renderHeader() {
     $('pip' + p).textContent = pipCount(G.s, p) + ' pips';
     $('pl' + p).classList.toggle('on', G.phase !== 'opening' && G.phase !== 'over' && (G.phase === 'offer' ? 1 - G.offerFrom : G.turn) === p);
   }
+  if (typeof renderWatchers === 'function') renderWatchers(); else if ($('watchChip')) $('watchChip').hidden = true;
 }
 
 function ring(p, stroke, sw, fill) { return `<circle cx="${p.x}" cy="${p.y}" r="19.5" fill="${fill || 'none'}" stroke="${stroke}" stroke-width="${sw}"/>`; }
@@ -3293,6 +3295,7 @@ function openShop(tab) { if (tab) shopTab = tab; go('shop'); }
 function openSettings() { go('profile'); }
 
 const ICONS = {
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
   home: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z"/>',
   lobby: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="8" r="2.4"/><path d="M15.5 13.6c2.6-.3 4.6 1.2 5.1 4"/>',
   stats: '<path d="M5 20V11M11 20V5M17 20v-7"/>',
@@ -3621,7 +3624,7 @@ async function startNet() {
     const st = NET.presence.presenceState();
     NET.online = new Set(Object.keys(st)); NET.presMeta = {};
     for (const k in st) NET.presMeta[k] = st[k][st[k].length - 1] || {};
-    refreshFriendsUI();
+    refreshFriendsUI(); renderWatchers();
   }).subscribe(s => { if (s === 'SUBSCRIBED') trackPresence(); });
   NET.frSub = SB.channel('fr-' + ME.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends().then(refreshFriendsUI))
@@ -4157,7 +4160,7 @@ async function fnErr(error) { try { const j = await error.context.json(); return
 // ----- presence and heartbeat -----
 function trackPresence() {
   if (!NET.presence || !ME) return;
-  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null }).catch(() => { });
+  NET.presence.track({ at: Date.now(), visible: !document.hidden, playing: ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active' ? ONLINE.game.id : null, watching: ONLINE && ONLINE.spectator ? ONLINE.game.id : null }).catch(() => { });
 }
 document.addEventListener('visibilitychange', () => trackPresence());
 function startCommunity() {
@@ -4580,6 +4583,20 @@ function bindChat() {
   $('chatQuick').onclick = e => { const q = e.target.dataset.q; if (q) sendChat(q); };
   $('chatSend').onclick = () => { sendChat($('chatInput').value); $('chatInput').value = ''; };
   $('chatInput').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('chatSend').click(); } };
+}
+
+// ----- who is watching this match -----
+function watchersOf(gameId) { return Object.keys(NET.presMeta || {}).filter(id => NET.presMeta[id].watching === gameId && id !== (ME && ME.id)); }
+function renderWatchers() {
+  const el = $('watchChip'); if (!el) return;
+  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [];
+  el.hidden = !ids.length;
+  if (!ids.length) return;
+  el.innerHTML = `${icon('eye', 14)}<span>${ids.length} watching</span>`;
+  el.onclick = async () => {
+    const ps = await Promise.all(ids.map(id => getProfile(id)));
+    modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
+  };
 }
 
 // ---------- owner dashboard (admins only; the data comes from the admin_stats() database function) ----------

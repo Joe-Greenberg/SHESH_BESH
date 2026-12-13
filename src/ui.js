@@ -189,6 +189,7 @@ function renderHeader() {
     $('pip' + p).textContent = pipCount(G.s, p) + ' pips';
     $('pl' + p).classList.toggle('on', G.phase !== 'opening' && G.phase !== 'over' && (G.phase === 'offer' ? 1 - G.offerFrom : G.turn) === p);
   }
+  if (typeof renderWatchers === 'function') renderWatchers(); else if ($('watchChip')) $('watchChip').hidden = true;
 }
 
 function ring(p, stroke, sw, fill) { return `<circle cx="${p.x}" cy="${p.y}" r="19.5" fill="${fill || 'none'}" stroke="${stroke}" stroke-width="${sw}"/>`; }
@@ -1514,6 +1515,7 @@ function openShop(tab) { if (tab) shopTab = tab; go('shop'); }
 function openSettings() { go('profile'); }
 
 const ICONS = {
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
   home: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z"/>',
   lobby: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="8" r="2.4"/><path d="M15.5 13.6c2.6-.3 4.6 1.2 5.1 4"/>',
   stats: '<path d="M5 20V11M11 20V5M17 20v-7"/>',
