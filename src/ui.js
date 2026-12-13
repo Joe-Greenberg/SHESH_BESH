@@ -801,6 +801,24 @@ function pendingAnalyses() { } // games are analyzed only when someone opens Rev
 // ---------- review ----------
 const RV = { h: null, items: [], idx: 0, filter: 'all' };
 function overlayOpen(id, o) { $(id).classList.toggle('open', o); }
+// a multi-game match is reviewed as one: every game's turns in order, with a marker where each game starts
+function matchEntry(gameId) {
+  const games = HIST.filter(h => h.onlineGame === gameId && h.gameNo).sort((a, b) => a.gameNo - b.gameNo);
+  if (games.length < 2) return games[0] ? games[0].id : null;
+  const id = 'o-' + gameId + '-match';
+  let m = HIST.find(h => h.id === id);
+  const n = games.reduce((a, g) => a + g.rec.length, 0);
+  if (!m || m.nGames !== games.length || m.nRec !== n) {
+    const rec = [];
+    for (const g of games) { rec.push({ t: 'gamestart', n: g.gameNo }); rec.push(...g.rec); }
+    const last = games[games.length - 1], won = games.reduce((a, g) => { a[g.result.winner] += g.result.points; return a; }, [0, 0]);
+    if (m) HIST.splice(HIST.indexOf(m), 1);
+    m = { ...last, id, gameNo: 0, nGames: games.length, nRec: n, rec, an: null, sum: null, matchScore: won,
+      result: { winner: won[0] >= won[1] ? 0 : 1, points: Math.max(won[0], won[1]), type: 1 } };
+    HIST.push(m); storeHistory();
+  }
+  return id;
+}
 async function openReview(id) {
   const h = HIST.find(x => x.id === id);
   overlayOpen('review', true);
@@ -830,8 +848,11 @@ function winBar(pName, p, w) {
 function buildReview() {
   const h = RV.h, an = h.an, nm = h.names.map(plain);
   RV.items = [];
+  let gn = 0;
   an.events.forEach((r, k) => {
     const ev = h.rec[k];
+    if (ev.t === 'gamestart') { gn = ev.n; return; }
+    if (h.nGames) r.gn = gn;
     if (r.cube) RV.items.push({ kind: 'cube', r, ev, g: r.cube.grade });
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
@@ -898,9 +919,10 @@ function visibleItems() { return RV.items.map((it, i) => i).filter(i => (!RV.min
 function stepReview(d) { const vi = visibleItems(); const k = vi.indexOf(RV.idx); const n = vi[Math.max(0, Math.min(vi.length - 1, (k < 0 ? 0 : k) + d))]; if (n !== undefined) { RV.idx = n; renderReview(); } }
 function itemTitle(it, nm) {
   const ev = it.ev, who = nm[ev.p];
-  if (it.kind === 'move') return `${who} rolled ${ev.dice[0]}-${ev.dice[1]}`;
+  const g = it.r.gn ? `G${it.r.gn} · ` : '';
+  if (it.kind === 'move') return `${g}${who} rolled ${ev.dice[0]}-${ev.dice[1]}`;
   const a = it.r.cube.action;
-  return `${who} ${a === 'no double' ? 'didn\'t double' : a === 'double' ? `doubled to ${ev.cube.v * 2}` : a === 'take' ? vb(who, 'took', 'took') : 'dropped'}`;
+  return `${g}${who} ${a === 'no double' ? 'didn\'t double' : a === 'double' ? `doubled to ${ev.cube.v * 2}` : a === 'take' ? vb(who, 'took', 'took') : 'dropped'}`;
 }
 function cubeExplain(it, nm) {
   const c = it.r.cube, ev = it.ev, p = ev.p, a = c.action;
@@ -996,7 +1018,7 @@ function renderStats() {
     <div class="tile"><b>${last.length ? avg(last, s => s[0].counts.blunder).toFixed(1) : '—'}</b><span>blunders per game</span></div>
     <div class="tile"><b>${last.length ? fmtEq(avg(last, s => s[0].luck)) : '—'}</b><span>luck per game</span></div></div>`;
   if (sums.length >= 2) {
-    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Over the last 10: checker play error rate ${pooled(last, 'move').toFixed(1)}${last.some(x => x[0].cubeN) ? `, cube ${pooled(last, 'cube').toFixed(1)} across ${last.reduce((a, x) => a + (x[0].cubeN || 0), 0)} cube decisions` : ''}.` : ''}</p>`;
+    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game. The dashed line is your 5-game average.${last.length ? ` Over the last 10: checker play error rate ${pooled(last, 'move').toFixed(1)}${last.some(x => x[0].cubeN) ? `, cube ${pooled(last, 'cube').toFixed(1)} across ${last.reduce((a, x) => a + (x[0].cubeN || 0), 0)} cube decisions` : ''}.` : ''}</p>`;
   }
   html += histList();
   $('statsBody').innerHTML = '<div class="screenHead"><h2>Stats</h2></div>' + html; bindHist();
@@ -1009,8 +1031,9 @@ function drawAcc(vals) {
   const ma = vals.map((v, i) => { const a = vals.slice(Math.max(0, i - 4), i + 1); return a.reduce((p, q) => p + q, 0) / a.length; });
   let h = '';
   for (const g of [25, 50, 75, 100]) h += `<line x1="${pad}" x2="${W2 - 6}" y1="${y(g)}" y2="${y(g)}" stroke="#2a3833"/><text x="${pad - 6}" y="${y(g) + 4}" text-anchor="end" font-size="11" fill="#9db0a7">${g}</text>`;
-  h += `<polyline points="${ma.map((v, i) => x(i) + ',' + y(v)).join(' ')}" fill="none" stroke="#f2c14e" stroke-width="2.5"/>`;
-  h += vals.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="#eef2ee"/>`).join('');
+  h += `<polyline points="${vals.map((v, i) => x(i) + ',' + y(v)).join(' ')}" fill="none" stroke="#f2c14e" stroke-width="2.5" stroke-linejoin="round"/>`;
+  if (vals.length >= 5) h += `<polyline points="${ma.map((v, i) => x(i) + ',' + y(v)).join(' ')}" fill="none" stroke="#9db0a7" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  h += vals.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#f2c14e" stroke="#0d1412" stroke-width="1.5"/>`).join('');
   s.setAttribute('viewBox', `0 0 ${W2} ${H2}`); s.innerHTML = h;
 }
 function histList() {
@@ -1018,9 +1041,9 @@ function histList() {
   return `<h3>Game history</h3><div class="hlist">${HIST.slice().reverse().map(h => {
     const r = h.result, sm = h.sum || (h.an && h.an.summary);
     const d = new Date(h.date), ds = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    const res = r ? `${esc(h.names[r.winner])} +${r.points}` : '—';
+    const res = h.nGames ? `Match ${h.matchScore[0]}–${h.matchScore[1]}` : r ? `${esc(h.names[r.winner])} +${r.points}` : '—';
     const acc = sm ? `${sm[0].accuracy} / ${sm[1].accuracy}` : 'not analyzed';
-    return `<button class="hrow" data-id="${h.id}"><span><b>${esc(h.names[0])} vs ${esc(h.names[1])}</b><small>${ds}${h.mode === 'ai' ? ' · ' + esc(h.level) : ''}</small></span><span class="hres">${res}<small>accuracy ${acc}</small></span></button>`;
+    return `<button class="hrow" data-id="${h.id}"><span><b>${esc(h.names[0])} vs ${esc(h.names[1])}</b><small>${ds}${h.mode === 'ai' ? ' · ' + esc(h.level) : ''}${h.nGames ? ` · whole match, ${h.nGames} games` : h.gameNo && h.mode === 'online' ? ` · game ${h.gameNo}` : ''}</small></span><span class="hres">${res}<small>accuracy ${acc}</small></span></button>`;
   }).join('')}</div>`;
 }
 function bindHist() { const l = $('statsBody').querySelector('.hlist'); if (l) l.onclick = e => { const t = e.target.closest('[data-id]'); if (t) openReview(t.dataset.id); }; }
@@ -1270,7 +1293,7 @@ function unlockedKeys() {
   const got = new Set();
   if (won.length >= 5) got.add('wins5');
   if (won.filter(h => h.level === 'strong').length >= 3) got.add('strong3');
-  if (HIST.filter(h => h.result).length >= 10) got.add('games10');
+  if (HIST.filter(h => h.result && !h.nGames).length >= 10) got.add('games10');
   if (ai.filter(h => h.result.winner === 1).length >= 5) got.add('loss5');
   for (const h of won) {
     const r = h.result, rec = h.rec || [];
@@ -1430,7 +1453,7 @@ function renderOnlineResult(el) {
   el.onclick = e => {
     const a = e.target.closest('[data-r]'); if (!a) return;
     const k = a.dataset.r;
-    if (k === 'review') openReview(G.gid);
+    if (k === 'review') openReview(matchEntry(ONLINE.game.id) || G.gid);
     if (k === 'again') onlineRematch();
     if (k === 'home') { leaveOnline(); go('lobby'); }
     if (k === 'board') { G.resultHidden = true; renderResult(); renderControls(); }
@@ -1532,7 +1555,7 @@ function renderHome() {
       ${typeof bellHTML === 'function' ? bellHTML() : ''}
       ${MYPROF ? `<button class="rankChip" id="hRank" aria-label="Rankings">${icon('trophy', 18)}<b>${Math.round(MYPROF.rating)}</b></button>` : ''}
     </div>
-    <div class="brand slim"><div class="hero">${staticBoard(newState(), { cube: { v: 1, o: -1 } })}</div><h1>Shesh Besh</h1></div>
+    <div class="brand slim"><div class="hero">${staticBoard(newState(), {})}</div><h1>Shesh Besh</h1></div>
     ${MYPROF && reqLine ? `<button class="reqPill" id="hReq"><span>${reqLine}</span>${icon('chev', 18)}</button>` : ''}
     ${inProg ? `<button class="contCard" id="hContinue"><span class="pulseDot"></span><span><b>${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}</b><small>${ONLINE ? 'Online' : settings.mode === 'ai' ? 'vs Computer' : 'Pass & play'} · ${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>` : ''}
     <button class="modeCard gold" id="hOnline"><span class="mIcon">${icon('globe', 26)}</span><span class="mText"><b>Play online</b><small>${!onlineAvailable() ? 'Available in the installed app' : !ME ? 'Live matches with friends · invite only' : onlineCount ? `${onlineCount} friend${onlineCount > 1 ? 's' : ''} online now` : 'Live matches with friends'}</small></span>${icon('chev', 20)}</button>
