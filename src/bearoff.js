@@ -35,3 +35,13 @@ function bearPick(s, p, d1, d2) {
   }
   return best;
 }
+// play for a decided race: the winner keeps the guaranteed finish (fewest worst-case turns); otherwise most checkers off
+function decidedPick(s, p, d1, d2) {
+  let best = null, bk = null;
+  for (const pl of allPlays(s, p, d1, d2)) {
+    const t = pl.state, w = allHome(t, p) && t.off[p] < 15 ? worstTurns(t, p) : t.off[p] >= 15 ? 0 : 99;
+    const key = [-w, t.off[p], -pipCount(t, p)];
+    if (!bk || key[0] > bk[0] || (key[0] === bk[0] && (key[1] > bk[1] || (key[1] === bk[1] && key[2] > bk[2])))) { best = pl; bk = key; }
+  }
+  return best;
+}
