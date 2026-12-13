@@ -79,6 +79,11 @@ Deno.serve(async (req) => {
       if (!c || c.from_user !== me || c.status !== 'pending') return json({ sent: 0 });
       return json({ sent: await sendTo([c.to_user], { title: `${my} challenges you`, body: `${lenTxt(c.match_to)[0].toUpperCase()}${lenTxt(c.match_to).slice(1)}. Open the app within 15 minutes to accept.`, url: '/#lobby', tag: 'challenge' }) });
     }
+    if (b.type === 'accepted') {
+      const { data: c } = await admin.from('challenges').select('to_user,from_user,status,game_id').eq('id', b.challenge_id).maybeSingle();
+      if (!c || c.to_user !== me || c.status !== 'accepted' || !c.game_id) return json({ sent: 0 });
+      return json({ sent: await sendTo([c.from_user], { title: 'Challenge accepted', body: `${my} accepted. Your match is starting.`, url: `/?game=${c.game_id}`, tag: 'g-' + c.game_id }) });
+    }
     if (b.type === 'declined') {
       const { data: c } = await admin.from('challenges').select('to_user,from_user,status').eq('id', b.challenge_id).maybeSingle();
       if (!c || c.to_user !== me || c.status !== 'declined') return json({ sent: 0 });

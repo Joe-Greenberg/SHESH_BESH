@@ -290,6 +290,7 @@ async function acceptChallenge(id) {
   const { data, error } = await SB.functions.invoke('game', { body: { action: 'accept', challenge_id: id, seed: randSeed() } });
   loadRequests();
   if (error || !data || !data.game) { toast((data && data.error) || 'That challenge expired'); return; }
+  notifyPush('accepted', { challenge_id: id });
   await openOnlineGame(data.game.id, data.game);
 }
 async function cancelChallenge(id) {
