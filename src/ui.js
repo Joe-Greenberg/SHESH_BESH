@@ -284,6 +284,7 @@ function renderControls() {
 
 function render() {
   renderHeader(); renderDice(); placeDice(); renderOverlay(); renderControls(); renderResult();
+  autoTick();
   $('cubeTxt').textContent = G.cube === 1 && G.cubeOwner === -1 ? '64' : G.cube;
   $('cube').style.transform = `translate(${cubePos().x}px,${cubePos().y}px)`;
 }
@@ -353,6 +354,34 @@ function applyPath(path) {
   }
   autoSelectBar(); G.hintArrows = null;
   layoutAll(true); render();
+}
+
+// ---------- auto bear-off ----------
+// With nothing left to hit, your bear-off plays itself. Once the race is mathematically decided, the rolls play themselves too.
+let autoKey = '', autoT = null, wasDecided = false, toldDecided = false;
+function myTurnHere() {
+  if (!G || isAI(G.turn)) return false;
+  if (ONLINE) return !ONLINE.spectator && G.turn === 0 && ONLINE.game.status === 'active' && !ONLINE.busy;
+  return true;
+}
+function autoTick() {
+  if (settings.autoBear === false || CUR !== 'game' || !myTurnHere()) return;
+  const key = [G.phase, G.turn, G.dice, G.played.length, G.s.off, ONLINE ? ONLINE.game.version : ''].join('|');
+  if (key === autoKey) return;
+  autoKey = key; clearTimeout(autoT);
+  if (isContact(G.s)) toldDecided = false;
+  if (G.phase === 'moving' && !G.played.length && need() > 0 && !isContact(G.s) && allHome(G.s, G.turn)) {
+    const pl = bearPick(G.s, G.turn, G.dice[0], G.dice[1]);
+    if (!pl) return;
+    autoT = setTimeout(() => {
+      if (autoKey !== key) return;
+      G.sel = null; G.dests = null; applyPath(pl.moves);
+      autoT = setTimeout(() => { if (G.phase === 'moving' && need() === 0) done(); }, 550);
+    }, 450);
+  } else if (G.phase === 'preroll' && !G.offerFrom && (wasDecided = raceDecided(G.s, G.turn) >= 0)) {
+    if (!toldDecided) { toldDecided = true; toast('The race is decided. Finishing it automatically.'); }
+    autoT = setTimeout(() => { if (autoKey === key && G.phase === 'preroll') doRoll(); }, 700);
+  }
 }
 
 // dice order: the leftmost die not yet played is the one a tap uses
@@ -1537,6 +1566,7 @@ function renderProfileScreen() {
       <label class="t">Computer strength</label>${seg('sLevel', [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']], settings.level)}
       <label class="toggle"><input type="checkbox" id="sCoach" ${settings.coach ? 'checked' : ''}><span></span>Coach vs the computer</label>
       <label class="t">Dice</label><div class="seg" id="sDice"><button data-v="board" class="${settings.diceSpot !== 'top' ? 'on' : ''}">On the board</button><button data-v="top" class="${settings.diceSpot === 'top' ? 'on' : ''}">Top corner</button></div>
+      <label class="toggle"><input type="checkbox" id="sAutoBear" ${settings.autoBear !== false ? 'checked' : ''}><span></span>Auto bear-off (plays your bear-off when nothing can be hit, and finishes a race that's already decided)</label>
       <label class="toggle"><input type="checkbox" id="sTapMove" ${settings.tapMove !== 'pick' ? 'checked' : ''}><span></span>One-tap moves (tap a checker to move it by the left die; tap the dice to swap)</label>
       <label class="toggle"><input type="checkbox" id="sSound" ${PROF.sound ? 'checked' : ''}><span></span>Sound and vibration</label>
       <button class="listBtn" id="sLook"><span>Board, checkers &amp; dice</span>${icon('chev', 18)}</button>
@@ -1586,6 +1616,7 @@ function renderProfileScreen() {
   $('sLevel').onclick = e => { const v = e.target.dataset.v; if (v) { settings.level = v; save(); for (const b of $('sLevel').children) b.classList.toggle('on', b.dataset.v === v); } };
   $('sCoach').onchange = e => { settings.coach = e.target.checked; save(); render(); };
   $('sDice').onclick = e => { const v = e.target.dataset.v; if (!v) return; settings.diceSpot = v; save(); for (const b of $('sDice').children) b.classList.toggle('on', b.dataset.v === v); if (G) placeDice(); };
+  $('sAutoBear').onchange = e => { settings.autoBear = e.target.checked; save(); };
   $('sTapMove').onchange = e => { settings.tapMove = e.target.checked ? 'auto' : 'pick'; save(); };
   $('sSound').onchange = e => { PROF.sound = e.target.checked; saveProfile(); if (PROF.sound) SFX.cube(); };
   $('sLook').onclick = () => openShop('board');
