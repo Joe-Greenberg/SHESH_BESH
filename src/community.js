@@ -192,14 +192,15 @@ function gameRow(g, mineView) {
   return `<button class="frow" data-watch="${g.id}"><span class="fav duo">${avatarSVG(W && W.avatar, 30)}${avatarSVG(B && B.avatar, 30)}</span><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${lenTxt(g.match_to)} · ${st.score ? st.score[0] + '–' + st.score[1] : ''}</small></span><span class="fgo">Watch</span></button>`;
 }
 function requestsHTML(compact) {
-  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? 'under a minute left' : m + ' min left'; };
+  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? '<1m left' : m + 'm left'; };
+  const len = n => n ? n + '-pt' : '1 game';
   const rows = [];
   for (const c of NET.chIn || []) { const p = NET.profiles[c.from_user]; if (!p) continue;
-    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
+    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${len(c.match_to)}${c.rated ? '' : ' casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
   for (const p of NET.pending || []) rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>🤝 ${esc(p.display_name)}</b><small>Friend request · ${Math.round(p.rating)}</small></span><button class="b small ghost rq" data-fdec="${p.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-facc="${p.id}" aria-label="Accept">✓</button></div>`);
   if (!compact) {
     for (const c of NET.chOut || []) { const p = NET.profiles[c.to_user]; if (!p) continue;
-      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${lenTxt(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
+      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${len(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
     for (const p of NET.sent || []) rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You sent a friend request</small></span><button class="b small ghost" data-funsend="${p.id}">Cancel</button></div>`);
   }
   return rows;

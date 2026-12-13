@@ -301,7 +301,8 @@ main #dicebox .die.used{opacity:.35;transform:scale(.88)}
 main #dicebox .die.next{transform:translateY(-3px);filter:drop-shadow(0 0 4px #f2c14e) drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 main #dicebox .dots{position:absolute;left:50%;top:100%;transform:translateX(-50%);display:flex;gap:4px}
 /* requests */
-.frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;padding:0 12px;margin-left:6px}
+.frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;width:auto;min-width:76px;padding:0 14px;margin-left:6px;white-space:nowrap}.frow .fname small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.card.flush>.frow:last-child{border-bottom:0}
+.overlay.screen{padding-top:0}
 /* inbox */
 .bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
 .screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}

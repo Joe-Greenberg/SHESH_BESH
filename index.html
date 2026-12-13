@@ -301,7 +301,8 @@ main #dicebox .die.used{opacity:.35;transform:scale(.88)}
 main #dicebox .die.next{transform:translateY(-3px);filter:drop-shadow(0 0 4px #f2c14e) drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 main #dicebox .dots{position:absolute;left:50%;top:100%;transform:translateX(-50%);display:flex;gap:4px}
 /* requests */
-.frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;padding:0 12px;margin-left:6px}
+.frow.req .rq{width:40px;height:40px;padding:0;font-size:18px;flex:none;margin-left:6px}.frow.req.out b{font-weight:600}.frow.req.out .b{flex:none;width:auto;min-width:76px;padding:0 14px;margin-left:6px;white-space:nowrap}.frow .fname small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.card.flush>.frow:last-child{border-bottom:0}
+.overlay.screen{padding-top:0}
 /* inbox */
 .bell{position:relative}.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#ef4444;color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
 .screenHead .bell{margin-left:auto}.screenHead .bell + .rankChip{margin-left:8px}
@@ -2738,6 +2739,13 @@ function renderReview() {
 }
 
 // ---------- stats & trends ----------
+// error rate pooled over all decisions (a game with one cube decision shouldn't weigh as much as ten)
+function pooled(sums, kind) {
+  let e = 0, n = 0;
+  for (const x of sums) { const s = x[0], cn = s.cubeN || 0, mn = Math.max(0, (s.decisions || 0) - cn);
+    if (kind === 'cube') { e += (s.cubeErr || 0) * cn; n += cn; } else { e += (s.moveErr || 0) * mn; n += mn; } }
+  return n ? e / n : 0;
+}
 function renderStats() {
   const games = HIST.filter(h => h.mode === 'ai' && (h.sum || h.an));
   const all = HIST.filter(h => h.mode === 'ai');
@@ -2756,7 +2764,7 @@ function renderStats() {
     <div class="tile"><b>${last.length ? avg(last, s => s[0].counts.blunder).toFixed(1) : '—'}</b><span>blunders per game</span></div>
     <div class="tile"><b>${last.length ? fmtEq(avg(last, s => s[0].luck)) : '—'}</b><span>luck per game</span></div></div>`;
   if (sums.length >= 2) {
-    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Checker play error rate ${avg(last, s => s[0].moveErr).toFixed(1)}, cube ${avg(last.filter(s => s[0].cubeN), s => s[0].cubeErr).toFixed(1)} over the last 10.` : ''}</p>`;
+    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Over the last 10: checker play error rate ${pooled(last, 'move').toFixed(1)}${last.some(x => x[0].cubeN) ? `, cube ${pooled(last, 'cube').toFixed(1)} across ${last.reduce((a, x) => a + (x[0].cubeN || 0), 0)} cube decisions` : ''}.` : ''}</p>`;
   }
   html += histList();
   $('statsBody').innerHTML = '<div class="screenHead"><h2>Stats</h2></div>' + html; bindHist();
@@ -4265,14 +4273,15 @@ function gameRow(g, mineView) {
   return `<button class="frow" data-watch="${g.id}"><span class="fav duo">${avatarSVG(W && W.avatar, 30)}${avatarSVG(B && B.avatar, 30)}</span><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${lenTxt(g.match_to)} · ${st.score ? st.score[0] + '–' + st.score[1] : ''}</small></span><span class="fgo">Watch</span></button>`;
 }
 function requestsHTML(compact) {
-  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? 'under a minute left' : m + ' min left'; };
+  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? '<1m left' : m + 'm left'; };
+  const len = n => n ? n + '-pt' : '1 game';
   const rows = [];
   for (const c of NET.chIn || []) { const p = NET.profiles[c.from_user]; if (!p) continue;
-    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
+    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${len(c.match_to)}${c.rated ? '' : ' casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
   for (const p of NET.pending || []) rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>🤝 ${esc(p.display_name)}</b><small>Friend request · ${Math.round(p.rating)}</small></span><button class="b small ghost rq" data-fdec="${p.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-facc="${p.id}" aria-label="Accept">✓</button></div>`);
   if (!compact) {
     for (const c of NET.chOut || []) { const p = NET.profiles[c.to_user]; if (!p) continue;
-      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${lenTxt(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
+      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${len(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
     for (const p of NET.sent || []) rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You sent a friend request</small></span><button class="b small ghost" data-funsend="${p.id}">Cancel</button></div>`);
   }
   return rows;

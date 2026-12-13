@@ -973,6 +973,13 @@ function renderReview() {
 }
 
 // ---------- stats & trends ----------
+// error rate pooled over all decisions (a game with one cube decision shouldn't weigh as much as ten)
+function pooled(sums, kind) {
+  let e = 0, n = 0;
+  for (const x of sums) { const s = x[0], cn = s.cubeN || 0, mn = Math.max(0, (s.decisions || 0) - cn);
+    if (kind === 'cube') { e += (s.cubeErr || 0) * cn; n += cn; } else { e += (s.moveErr || 0) * mn; n += mn; } }
+  return n ? e / n : 0;
+}
 function renderStats() {
   const games = HIST.filter(h => h.mode === 'ai' && (h.sum || h.an));
   const all = HIST.filter(h => h.mode === 'ai');
@@ -991,7 +998,7 @@ function renderStats() {
     <div class="tile"><b>${last.length ? avg(last, s => s[0].counts.blunder).toFixed(1) : '—'}</b><span>blunders per game</span></div>
     <div class="tile"><b>${last.length ? fmtEq(avg(last, s => s[0].luck)) : '—'}</b><span>luck per game</span></div></div>`;
   if (sums.length >= 2) {
-    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Checker play error rate ${avg(last, s => s[0].moveErr).toFixed(1)}, cube ${avg(last.filter(s => s[0].cubeN), s => s[0].cubeErr).toFixed(1)} over the last 10.` : ''}</p>`;
+    html += `<h3>Accuracy over time</h3><div class="fig" id="accFig"><svg id="accSvg"></svg></div><p class="snote">Each dot is a game; the line is your 5-game average.${last.length ? ` Over the last 10: checker play error rate ${pooled(last, 'move').toFixed(1)}${last.some(x => x[0].cubeN) ? `, cube ${pooled(last, 'cube').toFixed(1)} across ${last.reduce((a, x) => a + (x[0].cubeN || 0), 0)} cube decisions` : ''}.` : ''}</p>`;
   }
   html += histList();
   $('statsBody').innerHTML = '<div class="screenHead"><h2>Stats</h2></div>' + html; bindHist();
