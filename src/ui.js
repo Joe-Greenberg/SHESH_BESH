@@ -835,7 +835,7 @@ function buildReview() {
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
   const S = h.sum || an.summary;
-  const luckTxt = l => `Dice: <b>${l > 0.15 ? 'lucky' : l < -0.15 ? 'unlucky' : 'average'}</b>`;
+  const luckTxt = l => `Dice: <b>${l > 0.4 ? 'lucky' : l < -0.4 ? 'unlucky' : 'average'}</b>`;
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
   const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
     <div class="lvl">${skill(S[p].pr)}</div>
@@ -864,23 +864,29 @@ function buildReview() {
   renderReview();
 }
 // plain-language dice summary: who the dice favored, big/bad roll counts, and whether luck or play decided it
+const fmtPts = x => (Math.round(x * 100) / 100).toFixed(2) + ' pts';
 function luckCard(h, S) {
   const nm = h.names.map(plain), an = h.an, BIG = 0.2;
   const big = [0, 0], bad = [0, 0];
   (an.events || []).forEach((r, k) => { const ev = h.rec[k]; if (!ev || r.luck === undefined || r.luck === null) return; if (r.luck >= BIG) big[ev.p]++; else if (r.luck <= -BIG) bad[ev.p]++; });
   const net = S[0].luck - S[1].luck, fav = net >= 0 ? 0 : 1, mag = Math.abs(net);
   const who = p => esc(nm[p]);
-  const head = mag < 0.15 ? 'The dice were about even' : `The dice ${mag < 0.4 ? 'slightly' : mag < 1 ? 'clearly' : 'heavily'} favored ${who(fav) === 'You' ? 'you' : who(fav)}`;
+  const head = mag < 0.3 ? 'The dice were about even' : `The dice ${mag < 0.6 ? 'slightly' : mag < 1.2 ? 'clearly' : 'heavily'} favored ${who(fav) === 'You' ? 'you' : who(fav)}`;
   const pos = 50 + Math.max(-45, Math.min(45, -net / 1.5 * 45));
   let verdict = '';
   const r = h.result;
   if (r && (r.winner === 0 || r.winner === 1)) {
     const w = r.winner, l = 1 - w, wn = who(w), wv = wn === 'You' ? 'you' : wn;
+    // Dice swings in one game are usually several times bigger than the points lost to mistakes, so comparing the two
+    // sizes says "luck" almost every time. Instead, judge each side on its own: who played better, and who rolled better.
     const luckW = S[w].luck - S[l].luck, skillW = (S[l].totalErr || 0) - (S[w].totalErr || 0);
-    if (luckW < -0.15) verdict = `${wn === 'You' ? 'You' : wn} won <b>despite worse dice</b>.`;
-    else if (luckW > 0.15 && luckW > skillW + 0.1) verdict = `<b>Mostly luck:</b> the dice did more for ${wv} than ${skillW > 0.05 ? 'the better play did' : 'any difference in play'}.`;
-    else if (skillW > 0.05) verdict = `<b>Mostly skill:</b> ${wv} gave away fewer points with mistakes than the dice handed out.`;
-    else verdict = 'A close one: neither the dice nor the mistakes clearly decided it.';
+    const W_ = wn === 'You' ? 'You' : wn;
+    const played = skillW > 0.05 ? 1 : skillW < -0.05 ? -1 : 0, diced = luckW > 0.3 ? 1 : luckW < -0.3 ? -1 : 0;
+    if (played === 1 && diced <= 0) verdict = `<b>Won on skill.</b> ${W_} made fewer and smaller mistakes${diced < 0 ? ', even with worse dice' : ''}.`;
+    else if (played === 1) verdict = `<b>Better play and better dice.</b> ${W_} made fewer mistakes, and the dice helped too.`;
+    else if (played === 0) verdict = diced > 0 ? '<b>Even play, the dice decided it.</b> Both sides played about as well.' : '<b>Even game.</b> Both sides played about as well and the dice were close.';
+    else verdict = diced > 0 ? `<b>The dice won this one.</b> ${who(l) === 'You' ? 'You' : who(l)} played better.` : `<b>A scrappy win.</b> ${who(l) === 'You' ? 'You' : who(l)} played better, but the result still went ${wv === 'you' ? 'your' : poss(wn)} way.`;
+    verdict += `<div class="lcNote">Mistakes cost ${who(0)} ${fmtPts(S[0].totalErr || 0)} and ${who(1)} ${fmtPts(S[1].totalErr || 0)}. In a single game the dice usually swing more than that; skill shows over many games.</div>`;
   }
   return `<div class="luckCard"><div class="lcHead">${head}</div>
     <div class="tug"><span style="left:${pos}%"></span></div><div class="tugLab"><span>${who(0)}</span><span>${who(1)}</span></div>
