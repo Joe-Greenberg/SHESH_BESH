@@ -139,6 +139,9 @@ function layoutAll(animate) {
     const arr = vis[key], n = arr.length, k = isNaN(+key) ? key : +key;
     arr.forEach((id, j) => { const p = posFor(k, j, n); order.push({ id, j, p }); });
   }
+  // checkers not in play (Hypergammon has 3 a side) stay hidden
+  const used = new Set(order.map(o => o.id));
+  for (let id = 0; id < 30; id++) { const el = $('ck' + id); if (el) el.style.display = used.has(id) ? '' : 'none'; }
   for (const { id, p } of order) {
     const el = $('ck' + id), old = curPos[id];
     const changed = !old || Math.abs(old.x - p.x) > 0.1 || Math.abs(old.y - p.y) > 0.1 || !!old.slab !== !!p.slab;

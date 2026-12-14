@@ -1923,6 +1923,9 @@ function layoutAll(animate) {
     const arr = vis[key], n = arr.length, k = isNaN(+key) ? key : +key;
     arr.forEach((id, j) => { const p = posFor(k, j, n); order.push({ id, j, p }); });
   }
+  // checkers not in play (Hypergammon has 3 a side) stay hidden
+  const used = new Set(order.map(o => o.id));
+  for (let id = 0; id < 30; id++) { const el = $('ck' + id); if (el) el.style.display = used.has(id) ? '' : 'none'; }
   for (const { id, p } of order) {
     const el = $('ck' + id), old = curPos[id];
     const changed = !old || Math.abs(old.x - p.x) > 0.1 || Math.abs(old.y - p.y) > 0.1 || !!old.slab !== !!p.slab;
@@ -5121,7 +5124,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '8e3f3f478251';
+const APP_BUILD = '8d512f5c21b1';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
