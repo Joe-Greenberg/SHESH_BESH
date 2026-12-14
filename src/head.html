@@ -378,8 +378,8 @@ main #dicebox .dots{position:absolute;left:50%;top:100%;transform:translateX(-50
 .fhead small{display:block}
 button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid rgba(240,195,90,.35);border-radius:999px;padding:6px 12px;font:700 15px inherit}
 .frow .fname{cursor:pointer}
-#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:12;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(20,27,25,.96);border:1px solid rgba(240,195,90,.4);box-shadow:0 16px 40px rgba(0,0,0,.6);transform:translateY(-140%);transition:transform .3s;max-width:540px;margin:0 auto}
-#banner.show{transform:none}.bnText{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;min-width:0}.bnText svg,.bnText img{border-radius:50%;flex:none}
+#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:12;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(20,27,25,.96);border:1px solid rgba(240,195,90,.4);box-shadow:0 16px 40px rgba(0,0,0,.6);transform:translateY(calc(-100% - env(safe-area-inset-top) - 30px));visibility:hidden;transition:transform .3s,visibility 0s .3s;max-width:540px;margin:0 auto}
+#banner.show{transform:none;visibility:visible;transition:transform .3s}.bnText{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;min-width:0}.bnText svg,.bnText img{border-radius:50%;flex:none}
 .bnX{background:none;border:0;color:var(--muted);font-size:16px;width:32px;height:32px}
 .statusRow{position:relative;display:flex;align-items:center;justify-content:center;min-height:40px}
 .statusRow #status{flex:1}

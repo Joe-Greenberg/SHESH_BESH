@@ -378,8 +378,8 @@ main #dicebox .dots{position:absolute;left:50%;top:100%;transform:translateX(-50
 .fhead small{display:block}
 button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid rgba(240,195,90,.35);border-radius:999px;padding:6px 12px;font:700 15px inherit}
 .frow .fname{cursor:pointer}
-#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:12;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(20,27,25,.96);border:1px solid rgba(240,195,90,.4);box-shadow:0 16px 40px rgba(0,0,0,.6);transform:translateY(-140%);transition:transform .3s;max-width:540px;margin:0 auto}
-#banner.show{transform:none}.bnText{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;min-width:0}.bnText svg,.bnText img{border-radius:50%;flex:none}
+#banner{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:12;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(20,27,25,.96);border:1px solid rgba(240,195,90,.4);box-shadow:0 16px 40px rgba(0,0,0,.6);transform:translateY(calc(-100% - env(safe-area-inset-top) - 30px));visibility:hidden;transition:transform .3s,visibility 0s .3s;max-width:540px;margin:0 auto}
+#banner.show{transform:none;visibility:visible;transition:transform .3s}.bnText{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;min-width:0}.bnText svg,.bnText img{border-radius:50%;flex:none}
 .bnX{background:none;border:0;color:var(--muted);font-size:16px;width:32px;height:32px}
 .statusRow{position:relative;display:flex;align-items:center;justify-content:center;min-height:40px}
 .statusRow #status{flex:1}
@@ -2359,6 +2359,27 @@ function engCall(type, a, transfer, onProgress) {
     Eng.w.postMessage({ id, type, a }, transfer || []);
   });
 }
+// a second engine for long jobs (reviews, drills), so the computer opponent never waits behind them
+const Eng2 = { w: null, id: 0, pend: new Map(), ready: null };
+function engCallBg(type, a, transfer, onProgress) {
+  if (!Eng2.ready) Eng2.ready = (async () => {
+    Eng2.w = new Worker(URL.createObjectURL(new Blob([$('workerSrc').textContent], { type: 'text/javascript' })));
+    Eng2.w.onmessage = e => {
+      const d = e.data, p = Eng2.pend.get(d.id); if (!p) return;
+      if (d.progress !== undefined) { if (p.onProgress) p.onProgress(d.progress); return; }
+      Eng2.pend.delete(d.id);
+      if (d.error) p.rej(new Error(d.error)); else p.res(d.r);
+    };
+    const j = await (await fetch('engine_data.json')).json();
+    const dec = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    const w = dec(j.w), b = dec(j.b);
+    await new Promise((res, rej) => { const id = ++Eng2.id; Eng2.pend.set(id, { res, rej }); Eng2.w.postMessage({ id, type: 'init', a: { w, b } }, [w, b]); });
+  })();
+  return Eng2.ready.then(() => new Promise((res, rej) => {
+    const id = ++Eng2.id; Eng2.pend.set(id, { res, rej, onProgress });
+    Eng2.w.postMessage({ id, type, a }, transfer || []);
+  }));
+}
 async function initEngine() {
   try {
     const src = $('workerSrc').textContent;
@@ -2589,7 +2610,7 @@ function analyzeEntry(h, onProgress) {
     if (!await engineOK()) throw new Error('engine unavailable');
     // background reviews wait until a live online match is over, so they never compete with play
     if (!onProgress) while (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') await sleep(3000);
-    const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
+    const an = await engCallBg('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
     if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
     if (G && G.gid === h.id) renderResult();
@@ -5051,14 +5072,14 @@ async function donPosition() {
     const plies = 8 + Math.floor(Math.random() * 30);
     for (let i = 0; i < plies; i++) {
       const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6);
-      const mv = await engCall('aiMove', { s, p, d1, d2, cube: { v: 1, o: -1 }, level: 'normal' }).catch(() => null);
+      const mv = await engCallBg('aiMove', { s, p, d1, d2, cube: { v: 1, o: -1 }, level: 'normal' }).catch(() => null);
       for (const m of mv || []) { const c = singleMoves(s, p, m.die).find(x => x.from === m.from && x.to === m.to); if (c) applyMove(s, p, c); }
       if (s.off[0] === 15 || s.off[1] === 15) break;
       p = 1 - p;
     }
     if (s.off[0] === 15 || s.off[1] === 15) continue;
     if (p === 1) s = mirS(s); // you're always the bottom player, on roll
-    const ca = await engCall('cube', { s, p: 0, cube: { v: 1, o: -1 }, plies: 1 });
+    const ca = await engCallBg('cube', { s, p: 0, cube: { v: 1, o: -1 }, plies: 1 });
     const dbl = Math.min(ca.DT, ca.DP);
     const closeDouble = Math.abs(dbl - ca.ND) < 0.12, closeTake = Math.abs(ca.DT - 1) < 0.25 && ca.win > 0.6;
     if (closeDouble || closeTake || tries >= 11) return { s, ca };
@@ -5142,7 +5163,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'c84935f0d7dc';
+const APP_BUILD = 'b7f920b73337';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;

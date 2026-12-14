@@ -10,14 +10,14 @@ async function donPosition() {
     const plies = 8 + Math.floor(Math.random() * 30);
     for (let i = 0; i < plies; i++) {
       const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6);
-      const mv = await engCall('aiMove', { s, p, d1, d2, cube: { v: 1, o: -1 }, level: 'normal' }).catch(() => null);
+      const mv = await engCallBg('aiMove', { s, p, d1, d2, cube: { v: 1, o: -1 }, level: 'normal' }).catch(() => null);
       for (const m of mv || []) { const c = singleMoves(s, p, m.die).find(x => x.from === m.from && x.to === m.to); if (c) applyMove(s, p, c); }
       if (s.off[0] === 15 || s.off[1] === 15) break;
       p = 1 - p;
     }
     if (s.off[0] === 15 || s.off[1] === 15) continue;
     if (p === 1) s = mirS(s); // you're always the bottom player, on roll
-    const ca = await engCall('cube', { s, p: 0, cube: { v: 1, o: -1 }, plies: 1 });
+    const ca = await engCallBg('cube', { s, p: 0, cube: { v: 1, o: -1 }, plies: 1 });
     const dbl = Math.min(ca.DT, ca.DP);
     const closeDouble = Math.abs(dbl - ca.ND) < 0.12, closeTake = Math.abs(ca.DT - 1) < 0.25 && ca.win > 0.6;
     if (closeDouble || closeTake || tries >= 11) return { s, ca };

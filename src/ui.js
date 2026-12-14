@@ -575,6 +575,27 @@ function engCall(type, a, transfer, onProgress) {
     Eng.w.postMessage({ id, type, a }, transfer || []);
   });
 }
+// a second engine for long jobs (reviews, drills), so the computer opponent never waits behind them
+const Eng2 = { w: null, id: 0, pend: new Map(), ready: null };
+function engCallBg(type, a, transfer, onProgress) {
+  if (!Eng2.ready) Eng2.ready = (async () => {
+    Eng2.w = new Worker(URL.createObjectURL(new Blob([$('workerSrc').textContent], { type: 'text/javascript' })));
+    Eng2.w.onmessage = e => {
+      const d = e.data, p = Eng2.pend.get(d.id); if (!p) return;
+      if (d.progress !== undefined) { if (p.onProgress) p.onProgress(d.progress); return; }
+      Eng2.pend.delete(d.id);
+      if (d.error) p.rej(new Error(d.error)); else p.res(d.r);
+    };
+    const j = await (await fetch('engine_data.json')).json();
+    const dec = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    const w = dec(j.w), b = dec(j.b);
+    await new Promise((res, rej) => { const id = ++Eng2.id; Eng2.pend.set(id, { res, rej }); Eng2.w.postMessage({ id, type: 'init', a: { w, b } }, [w, b]); });
+  })();
+  return Eng2.ready.then(() => new Promise((res, rej) => {
+    const id = ++Eng2.id; Eng2.pend.set(id, { res, rej, onProgress });
+    Eng2.w.postMessage({ id, type, a }, transfer || []);
+  }));
+}
 async function initEngine() {
   try {
     const src = $('workerSrc').textContent;
@@ -805,7 +826,7 @@ function analyzeEntry(h, onProgress) {
     if (!await engineOK()) throw new Error('engine unavailable');
     // background reviews wait until a live online match is over, so they never compete with play
     if (!onProgress) while (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') await sleep(3000);
-    const an = await engCall('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
+    const an = await engCallBg('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
     h.an = an; h.sum = an.summary; storeHistory();
     if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
     if (G && G.gid === h.id) renderResult();
