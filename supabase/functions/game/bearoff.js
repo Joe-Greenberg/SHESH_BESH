@@ -32,13 +32,14 @@ function noContact(s) {
 function home(s, p) { for (let k = 7; k <= 24; k++) if (on(s, p, k)) return false; return !s.bar[p]; }
 function worstTurns(s, p) { const h = []; for (let k = 1; k <= 6; k++) h.push(on(s, p, k)); return BEAR_W.charCodeAt(bearIndex().get(h.join(','))) - 48; }
 // returns { winner, type } (type 1 single, 2 gammon) when no dice can change the result, else null
-export function raceDecided(s, toRoll) {
+export function raceDecided(s, toRoll, N) {
+  N = N || 15;
   if (!noContact(s)) return null;
   for (const L of [0, 1]) {
     const T = 1 - L;
-    if (!home(s, L) || s.off[L] >= 15) continue;
+    if (!home(s, L) || s.off[L] >= N) continue;
     const W = worstTurns(s, L), turnsT = toRoll === L ? W - 1 : W;
-    if (s.off[T] >= 1) { if (home(s, T) && Math.ceil((15 - s.off[T]) / 4) > turnsT) return { winner: L, type: 1 }; continue; }
+    if (s.off[T] >= 1) { if (home(s, T) && Math.ceil((N - s.off[T]) / 4) > turnsT) return { winner: L, type: 1 }; continue; }
     let inWinnerHome = 0, outside = 0, low = 0;
     for (let k = 1; k <= 24; k++) { const n = on(s, T, k); if (!n) continue; if (k >= 19) inWinnerHome += n; if (k > 6) outside += n * (k - 6); else if (!low) low = k; }
     if (inWinnerHome) continue;

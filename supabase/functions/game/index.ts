@@ -9,7 +9,7 @@ const cors = {
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 class HttpError extends Error { constructor(public status: number, msg: string, public extra: Record<string, unknown> = {}) { super(msg); } }
-const PUBLIC_COLS = 'id,white,black,match_to,rated,clock,status,state,version,seed_hash,client_seeds,server_seed,winner,result,created_at,updated_at';
+const PUBLIC_COLS = 'id,white,black,match_to,rated,clock,variant,status,state,version,seed_hash,client_seeds,server_seed,winner,result,created_at,updated_at';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -39,14 +39,14 @@ function eventRows(gameId: string, st: any, events: any[]) {
   return events.map(e => ({ game_id: gameId, seq: ++st.seq, type: e.type, player: e.player ?? null, payload: e.payload ?? null }));
 }
 
-async function createGame(white: string, black: string, matchTo: number, rated: boolean, clock: boolean, seedHash: string, serverSeed: string, seeds: string[]) {
+async function createGame(white: string, black: string, matchTo: number, rated: boolean, clock: boolean, seedHash: string, serverSeed: string, seeds: string[], variant = 'standard') {
   const gameId = crypto.randomUUID();
-  const st: any = newMatchState(matchTo);
+  const st: any = newMatchState(matchTo, variant);
   const events: any[] = [];
   await startGame(st, { roll: () => fairDice(serverSeed, gameId, seeds, st.rollN++), events });
   const rows = eventRows(gameId, st, events);
   const { data: game, error } = await admin.from('games').insert({
-    id: gameId, white, black, match_to: matchTo, rated, clock, state: st, version: 1, seed_hash: seedHash, client_seeds: seeds,
+    id: gameId, white, black, match_to: matchTo, rated, clock, variant, state: st, version: 1, seed_hash: seedHash, client_seeds: seeds,
   }).select(PUBLIC_COLS).single();
   if (error) throw error;
   await admin.from('game_secrets').insert({ game_id: gameId, server_seed: serverSeed });
@@ -62,7 +62,7 @@ async function accept(uid: string, body: any) {
     .select().maybeSingle();
   if (!ch) throw new HttpError(409, 'This challenge is no longer available');
   const { data: sec } = await admin.from('challenge_secrets').select('server_seed').eq('challenge_id', ch.id).single();
-  const game = await createGame(ch.from_user, ch.to_user, ch.match_to, ch.rated, ch.clock, ch.seed_hash, sec!.server_seed, [ch.from_seed, body.seed]);
+  const game = await createGame(ch.from_user, ch.to_user, ch.match_to, ch.rated, ch.clock, ch.seed_hash, sec!.server_seed, [ch.from_seed, body.seed], ch.variant || 'standard');
   await admin.from('challenges').update({ game_id: game.id }).eq('id', ch.id);
   await admin.from('open_seats').update({ status: 'cancelled' }).in('user_id', [ch.from_user, ch.to_user]).eq('status', 'open');
   return { game };

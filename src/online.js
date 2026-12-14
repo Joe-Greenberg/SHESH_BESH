@@ -206,28 +206,31 @@ async function addFriend() {
 let lastChallenge = null;
 function challengeSetup(p) {
   const lens = [[0, '1 game'], [3, '3 pts'], [5, '5 pts'], [7, '7 pts'], [11, '11 pts']];
-  let len = lastChallenge ? lastChallenge.len : 0, rated = lastChallenge ? lastChallenge.rated : true;
+  let len = lastChallenge ? lastChallenge.len : 0, rated = lastChallenge ? lastChallenge.rated : true, variant = (lastChallenge && lastChallenge.variant) || 'standard';
   const draw = () => {
     $('pTitle').textContent = `Challenge ${p.display_name}`;
-    $('pBody').innerHTML = `<label class="t">Length</label><div class="seg" id="cLen">${lens.map(([v, l]) => `<button data-v="${v}" class="${v === len ? 'on' : ''}">${l}</button>`).join('')}</div>
+    $('pBody').innerHTML = `<label class="t">Game</label><div class="seg" id="cVar">${['standard', 'nack', 'hyper'].map(v => `<button data-v="${v}" class="${v === variant ? 'on' : ''}">${v === 'standard' ? 'Backgammon' : VARIANTS[v].name}</button>`).join('')}</div>
+      <label class="t">Length</label><div class="seg" id="cLen">${lens.map(([v, l]) => `<button data-v="${v}" class="${v === len ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="mnote">${len === 0 ? 'One game, points count with the cube (gammons double).' : `First to ${len} points wins. Crawford rule applies.`}</p>
       <label class="toggle"><input type="checkbox" id="cRated" ${rated ? 'checked' : ''}><span></span>Rated (counts toward rankings)</label>`;
     $('cLen').onclick = e => { const v = e.target.dataset.v; if (v !== undefined) { len = +v; draw(); } };
     $('cRated').onchange = e => { rated = e.target.checked; };
+    $('cVar').onclick = e => { const v = e.target.dataset.v; if (v) { variant = v; draw(); } };
   };
   draw();
   $('pBtns').innerHTML = `<button class="b" id="cCancel">Cancel</button><button class="b primary" id="cSend">Send challenge</button>`;
   overlayOpen('profileWrap', true);
   $('cCancel').onclick = () => overlayOpen('profileWrap', false);
-  $('cSend').onclick = () => { overlayOpen('profileWrap', false); sendChallenge(p, len, rated); };
+  $('cSend').onclick = () => { overlayOpen('profileWrap', false); sendChallenge(p, len, rated, variant); };
 }
-async function sendChallenge(p, len, rated) {
+async function sendChallenge(p, len, rated, variant) {
+  variant = variant || 'standard';
   // they already challenged you: accept theirs instead of crossing challenges
   const { data: theirs } = await SB.from('challenges').select('id').eq('from_user', p.id).eq('to_user', ME.id).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1);
   if (theirs && theirs[0]) { toast(`${p.display_name} already challenged you. Starting it.`); return acceptChallenge(theirs[0].id); }
   await loadGames(); if (!await liveMatchGuard()) return;
-  lastChallenge = { opp: p.id, len, rated };
-  const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed() });
+  lastChallenge = { opp: p.id, len, rated, variant };
+  const { data: id, error } = await SB.rpc('send_challenge', { p_to: p.id, p_match_to: len, p_rated: rated, p_seed: randSeed(), p_variant: variant });
   if (error) { modal('Can\'t challenge', `<p>${esc(errMsg(error))}</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]); return; }
   NET.outgoing = id; NET.outgoingTo = p; logEvent('challenge_sent', { len }); notifyPush('challenge', { challenge_id: id }, p.id);
   clearInterval(NET.chPoll);
@@ -259,9 +262,10 @@ async function onChallenge(c, dir) {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { loadRequests(); return; } // mid-match: it waits in Requests
   if (ONLINE && ONLINE.game.status !== 'active' && ONLINE.opp && c.from_user === ONLINE.opp.id) { NET.seenIncoming.add(c.id); loadRequests(); SFX.cube(); buzz(60); return; } // shown on the result card
   NET.incoming = c.id; NET.seenIncoming.add(c.id);
+  { const { data: fresh } = await SB.from('challenges').select('variant').eq('id', c.id).maybeSingle(); if (fresh) c.variant = fresh.variant; }
   const p = await getProfile(c.from_user);
   SFX.cube(); buzz(60);
-  const v = await modal('Challenge!', `<div class="fhead">${avatarSVG(p && p.avatar, 64)}<div><b>${esc(p ? p.display_name : 'A friend')} challenges you</b><small>${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'}</small></div></div>`,
+  const v = await modal('Challenge!', `<div class="fhead">${avatarSVG(p && p.avatar, 64)}<div><b>${esc(p ? p.display_name : 'A friend')} challenges you</b><small>${varTag(c.variant)}${lenTxt(c.match_to)}${c.rated ? ' · rated' : ' · casual'}</small></div></div>`,
     [{ label: 'Later', v: 'later' }, { label: '✕ Decline', v: 'no' }, { label: '✓ Accept', v: 'yes', cls: 'primary' }]);
   if (NET.incoming !== c.id) return;
   NET.incoming = null;
@@ -330,6 +334,7 @@ function localView(game, me) {
   }
   return L;
 }
+const varTag = v => v && v !== 'standard' && typeof VARIANTS !== 'undefined' && VARIANTS[v] ? VARIANTS[v].name + ' · ' : '';
 async function openOnlineGame(gameId, game, spectator) {
   if (!game) { const r = await SB.from('games').select('*').eq('id', gameId).single(); game = r.data; }
   if (!game) { toast('Couldn\'t load the game'); return; }
@@ -342,9 +347,9 @@ async function openOnlineGame(gameId, game, spectator) {
   token++;
   settings.mode = 'online';
   if (NET.gameSub) SB.removeChannel(NET.gameSub);
-  ONLINE = { game, me, opp, white: W, spectator, version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
+  ONLINE = { game, me, opp, white: W, spectator, variant: game.variant || 'standard', version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
   const look = pickLook(W, B); LOOK = look.look; applyTheme();
-  G = { s: newState(), phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
+  G = { s: newState(), variant: game.variant || 'standard', N: (VARIANTS[game.variant || 'standard'] || VARIANTS.standard).n, phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
   applyServer(game, false);
   overlayOpen('review', false); go('game');
   NET.gameSub = SB.channel('g-' + game.id)
@@ -448,7 +453,7 @@ async function syncOnlineHistoryNow() {
       const id = 'o-' + ONLINE.game.id + '-' + cur.gameNo;
       if (!HIST.some(h => h.id === id)) {
         const lg = e.payload;
-        HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
+        HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, variant: ONLINE.variant, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
         storeHistory();
       }
       G.gid = id;

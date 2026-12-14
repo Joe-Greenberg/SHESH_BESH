@@ -282,7 +282,7 @@ function renderControls() {
     }
   }
   if (!ONLINE && G.variant && G.variant !== 'standard' && G.phase !== 'over') st = `<span class="minfo">${VARIANTS[G.variant].name}</span> ` + st;
-  if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
+  if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${G.variant && G.variant !== 'standard' ? VARIANTS[G.variant].name + ' · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
   $('status').innerHTML = st;
   $('controls').innerHTML = h;
 }

@@ -1,10 +1,13 @@
 import { raceDecided, bearReady } from './bearoff.js';
 // Backgammon rules + online game logic (server). White = 0 (+, moves 23->0), Black = 1 (-, moves 0->23).
 const BAR = 24, OFF = 25;
-function newState() {
+// game types: standard, nack (Nackgammon: 4 back checkers), hyper (Hypergammon: 3 checkers each)
+const CHECKERS_OF = v => v === 'hyper' ? 3 : 15;
+function newState(variant) {
   const pts = new Array(24).fill(0);
-  pts[23] = 2; pts[12] = 5; pts[7] = 3; pts[5] = 5;
-  pts[0] = -2; pts[11] = -5; pts[16] = -3; pts[18] = -5;
+  if (variant === 'nack') { pts[23] = 2; pts[22] = 2; pts[12] = 4; pts[7] = 3; pts[5] = 4; pts[0] = -2; pts[1] = -2; pts[11] = -4; pts[16] = -3; pts[18] = -4; }
+  else if (variant === 'hyper') { pts[23] = 1; pts[22] = 1; pts[21] = 1; pts[0] = -1; pts[1] = -1; pts[2] = -1; }
+  else { pts[23] = 2; pts[12] = 5; pts[7] = 3; pts[5] = 5; pts[0] = -2; pts[11] = -5; pts[16] = -3; pts[18] = -5; }
   return { pts, bar: [0, 0], off: [0, 0] };
 }
 function cloneS(s) { return { pts: s.pts.slice(), bar: s.bar.slice(), off: s.off.slice() }; }
@@ -146,14 +149,14 @@ function canDouble(st, p) {
   if (st.crawford || st.matchTo === 1) return false;
   return (st.cube.o === -1 || st.cube.o === p) && st.cube.v < 64;
 }
-function newMatchState(matchTo) {
-  const b = newState();
-  return { ...b, turn: 0, phase: 'preroll', dice: null, cube: { v: 1, o: -1 }, offerFrom: null, score: [0, 0], matchTo,
+function newMatchState(matchTo, variant) {
+  const b = newState(variant);
+  return { ...b, variant: variant || 'standard', n: CHECKERS_OF(variant), turn: 0, phase: 'preroll', dice: null, cube: { v: 1, o: -1 }, offerFrom: null, score: [0, 0], matchTo,
     gameNo: 0, crawford: false, postCrawford: false, rollN: 0, last: null, lastGame: null, matchWinner: null,
     required: 0, opening: false, couldDouble: false, turnStart: null, seq: 0 };
 }
 async function startGame(st, ctx) {
-  const b = newState();
+  const b = newState(st.variant);
   st.pts = b.pts; st.bar = b.bar; st.off = b.off;
   st.cube = { v: 1, o: -1 }; st.offerFrom = null; st.gameNo++;
   st.crawford = st.matchTo > 1 && !st.postCrawford && (st.score[0] === st.matchTo - 1 || st.score[1] === st.matchTo - 1);
@@ -209,7 +212,7 @@ async function act(st, p, action, data, ctx) {
       ctx.events.push({ type: 'turn', player: p, payload: { s0: st.turnStart, dice: st.dice, cube: { ...st.cube }, couldDouble: !!st.couldDouble, opening: st.opening, moves: applied, s1: snap(st) } });
       st.last = { type: 'moves', p, moves: applied, dice: st.dice, from: st.turnStart };
       st.opening = false;
-      if (st.off[p] === 15) { const t = winType(s, p); await endGame(st, p, t, st.cube.v * t, ctx); return; }
+      if (st.off[p] === (st.n || 15)) { const t = winType(s, p); await endGame(st, p, t, st.cube.v * t, ctx); return; }
       st.turn = 1 - p; st.phase = 'preroll'; st.dice = null; st.required = 0;
       if (stuckForAnyRoll(s, st.turn) && !stuckForAnyRoll(s, p)) {
         ctx.events.push({ type: 'skip', player: st.turn, payload: {} });
@@ -242,10 +245,10 @@ async function act(st, p, action, data, ctx) {
     case 'claim': { // the race is mathematically decided: bear the winner off and score it
       need(st.phase === 'preroll' && st.offerFrom == null, 'Only before rolling');
       await bearReady();
-      const r = raceDecided(boardOf(st), st.turn);
+      const r = raceDecided(boardOf(st), st.turn, st.n || 15);
       need(r, 'The race is not decided yet');
       for (let i = 0; i < 24; i++) if (r.winner === 0 ? st.pts[i] > 0 : st.pts[i] < 0) st.pts[i] = 0;
-      st.off[r.winner] = 15;
+      st.off[r.winner] = st.n || 15;
       ctx.events.push({ type: 'decided', player: r.winner, payload: { type: r.type } });
       st.last = { type: 'decided', p: r.winner };
       await endGame(st, r.winner, r.type, st.cube.v * r.type, ctx);

@@ -160,8 +160,8 @@ async function loadGames() {
   if (!ME || !MYPROF) return;
   const since = new Date(Date.now() - 15 * 60000).toISOString();
   const [mine, live] = await Promise.all([
-    SB.from('games').select('id,white,black,match_to,rated,state,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(5),
-    SB.from('games').select('id,white,black,match_to,rated,state,updated_at').eq('status', 'active').gt('updated_at', since).not('white', 'eq', ME.id).not('black', 'eq', ME.id).order('updated_at', { ascending: false }).limit(10),
+    SB.from('games').select('id,white,black,match_to,rated,variant,state,updated_at').eq('status', 'active').or(`white.eq.${ME.id},black.eq.${ME.id}`).order('updated_at', { ascending: false }).limit(5),
+    SB.from('games').select('id,white,black,match_to,rated,variant,state,updated_at').eq('status', 'active').gt('updated_at', since).not('white', 'eq', ME.id).not('black', 'eq', ME.id).order('updated_at', { ascending: false }).limit(10),
   ]);
   NET.myGames = mine.data || []; NET.live = live.data || [];
   for (const g of [...NET.myGames, ...NET.live]) { await getProfile(g.white); await getProfile(g.black); }
@@ -190,7 +190,7 @@ function gameRow(g, mineView) {
   if (mineView) {
     const me = g.white === ME.id ? 0 : 1, opp = me === 0 ? B : W, sc = me === 0 ? st.score : [st.score[1], st.score[0]];
     const myTurn = (st.phase === 'offer' ? 1 - st.offerFrom : st.turn) === me;
-    return `<button class="frow" data-game="${g.id}"><span class="fav">${avatarSVG(opp && opp.avatar, 40)}</span><span class="fname"><b>vs ${esc(opp ? opp.display_name : 'Friend')}</b><small>${lenTxt(g.match_to)} · ${sc[0]}–${sc[1]}</small></span><span class="fgo ${myTurn ? '' : 'dim'}">${myTurn ? 'Your turn' : 'Their turn'}</span></button>`;
+    return `<button class="frow" data-game="${g.id}"><span class="fav">${avatarSVG(opp && opp.avatar, 40)}</span><span class="fname"><b>vs ${esc(opp ? opp.display_name : 'Friend')}</b><small>${varTag(g.variant)}${lenTxt(g.match_to)} · ${sc[0]}–${sc[1]}</small></span><span class="fgo ${myTurn ? '' : 'dim'}">${myTurn ? 'Your turn' : 'Their turn'}</span></button>`;
   }
   return `<button class="frow" data-watch="${g.id}"><span class="fav duo">${avatarSVG(W && W.avatar, 30)}${avatarSVG(B && B.avatar, 30)}</span><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${lenTxt(g.match_to)} · ${st.score ? st.score[0] + '–' + st.score[1] : ''}</small></span><span class="fgo">Watch</span></button>`;
 }
@@ -199,11 +199,11 @@ function requestsHTML(compact) {
   const len = n => n ? n + '-pt' : '1 game';
   const rows = [];
   for (const c of NET.chIn || []) { const p = NET.profiles[c.from_user]; if (!p) continue;
-    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${len(c.match_to)}${c.rated ? '' : ' casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
+    rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>⚔️ ${esc(p.display_name)}</b><small>Challenges you · ${varTag(c.variant)}${len(c.match_to)}${c.rated ? '' : ' casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`); }
   for (const p of NET.pending || []) rows.push(`<div class="frow req"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>🤝 ${esc(p.display_name)}</b><small>Friend request · ${Math.round(p.rating)}</small></span><button class="b small ghost rq" data-fdec="${p.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-facc="${p.id}" aria-label="Accept">✓</button></div>`);
   if (!compact) {
     for (const c of NET.chOut || []) { const p = NET.profiles[c.to_user]; if (!p) continue;
-      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${len(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
+      rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${varTag(c.variant)}${len(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`); }
     for (const p of NET.sent || []) rows.push(`<div class="frow req out"><span class="fav">${avatarSVG(p.avatar, 40)}</span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You sent a friend request</small></span><button class="b small ghost" data-funsend="${p.id}">Cancel</button></div>`);
   }
   return rows;
