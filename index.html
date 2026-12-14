@@ -4588,7 +4588,11 @@ async function watchPlayer(id) {
 }
 async function openWatch(gameId) {
   if ((NET.myGames || []).some(g => g.id === gameId)) return openOnlineGame(gameId); // it's your own match
-  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { toast('Finish your match first'); return; }
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') {
+    // your match keeps going on the server; you can come back to it from Your matches or the player's card
+    const v = await modal('Watch another match?', `<p>Your match with ${esc(ONLINE.opp.display_name)} stays open. Come back to it any time from Online → Your matches.</p>`, [{ label: 'Stay', v: 0 }, { label: 'Watch', v: 'go', cls: 'primary' }]);
+    if (v !== 'go') return;
+  }
   logEvent('watch');
   await openOnlineGame(gameId, null, true);
 }
@@ -5138,7 +5142,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '7b2fe35581e0';
+const APP_BUILD = 'c84935f0d7dc';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;

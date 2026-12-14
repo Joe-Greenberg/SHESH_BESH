@@ -396,7 +396,11 @@ async function watchPlayer(id) {
 }
 async function openWatch(gameId) {
   if ((NET.myGames || []).some(g => g.id === gameId)) return openOnlineGame(gameId); // it's your own match
-  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') { toast('Finish your match first'); return; }
+  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') {
+    // your match keeps going on the server; you can come back to it from Your matches or the player's card
+    const v = await modal('Watch another match?', `<p>Your match with ${esc(ONLINE.opp.display_name)} stays open. Come back to it any time from Online → Your matches.</p>`, [{ label: 'Stay', v: 0 }, { label: 'Watch', v: 'go', cls: 'primary' }]);
+    if (v !== 'go') return;
+  }
   logEvent('watch');
   await openOnlineGame(gameId, null, true);
 }
