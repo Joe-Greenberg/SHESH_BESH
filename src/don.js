@@ -39,14 +39,15 @@ async function openDon() {
   const dbl = Math.min(ca.DT, ca.DP);
   const errD = a1 === 'd' ? Math.max(0, ca.ND - dbl) : Math.max(0, dbl - ca.ND);
   const errT = a2 === 't' ? Math.max(0, ca.DT - 1) : Math.max(0, 1 - ca.DT);
-  const okD = errD < 0.02, okT = errT < 0.02, both = okD && okT;
+  // right or wrong is the engine's answer, not a tolerance: a cheap mistake is still a mistake (its cost is shown)
+  const okD = (a1 === 'd') === !!ca.shouldDouble, okT = (a2 === 't') === !!ca.shouldTake, both = okD && okT;
   DON.n++; if (both) { DON.right++; DON.streak++; DON.best = Math.max(DON.best, DON.streak); } else DON.streak = 0;
   donSave();
   const f = x => x.toFixed(3), mark = ok => ok ? '<span class="t-best">✓</span>' : '<span class="t-blunder">✗</span>';
   const tooGood = ca.ND > 1 && !ca.shouldDouble;
   const body = board + `<div class="donRes">
-    <div>${mark(okD)} Your call: <b>${a1 === 'd' ? 'Double' : 'Roll'}</b>. Right answer: <b>${ca.shouldDouble ? 'Double' : tooGood ? 'Roll (too good to double: play for the gammon)' : 'Roll'}</b>${okD ? '' : ` <small>(cost ${f(errD)})</small>`}</div>
-    <div>${mark(okT)} Their call: <b>${a2 === 't' ? 'Take' : 'Pass'}</b>. Right answer: <b>${ca.shouldTake ? 'Take' : 'Pass'}</b>${okT ? '' : ` <small>(cost ${f(errT)})</small>`}</div>
+    <div>${mark(okD)} Your call: <b>${a1 === 'd' ? 'Double' : 'Roll'}</b>. Right answer: <b>${ca.shouldDouble ? 'Double' : tooGood ? 'Roll (too good to double: play for the gammon)' : 'Roll'}</b>${okD ? '' : ` <small>(cost ${f(errD)}${errD < 0.02 ? ', a close call' : ''})</small>`}</div>
+    <div>${mark(okT)} Their call: <b>${a2 === 't' ? 'Take' : 'Pass'}</b>. Right answer: <b>${ca.shouldTake ? 'Take' : 'Pass'}</b>${okT ? '' : ` <small>(cost ${f(errT)}${errT < 0.02 ? ', a close call' : ''})</small>`}</div>
     <table class="donT"><tr><td>No double</td><td>${f(ca.ND)}</td></tr><tr><td>Double / take</td><td>${f(ca.DT)}</td></tr><tr><td>Double / pass</td><td>${f(ca.DP)}</td></tr></table>
     <p class="mnote">You win ${pct(ca.win)} (gammons ${pct(ca.wing)}), lose gammons ${pct(ca.loseg)}. Streak ${DON.streak} · best ${DON.best} · ${DON.right}/${DON.n} fully right.</p></div>`;
   const v = await modal(both ? 'Spot on' : 'Not quite', body, [{ label: 'Done', v: 0 }, { label: 'Next position', v: 'next', cls: 'primary' }]);
