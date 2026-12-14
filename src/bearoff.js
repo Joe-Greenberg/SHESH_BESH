@@ -19,15 +19,16 @@ function worstTurns(s, p) { return BEAR_W.charCodeAt(bearIndex().get(homeCounts(
 //    winner's home board (so a backgammon is impossible)
 // In both cases the winner must finish in time even with the worst possible dice.
 function loserPos(s, p, k) { return p === 0 ? (s.pts[k - 1] > 0 ? s.pts[k - 1] : 0) : (s.pts[24 - k] < 0 ? -s.pts[24 - k] : 0); } // checkers on p's point k
-function raceDecided(s, toRoll) {
+function raceDecided(s, toRoll, N) {
+  N = N || 15;
   if (isContact(s)) return -1;
   for (const L of [0, 1]) {
     const T = 1 - L;
-    if (!allHome(s, L) || s.off[L] >= 15 || s.bar[T]) continue;
+    if (!allHome(s, L) || s.off[L] >= N || s.bar[T]) continue;
     const W = worstTurns(s, L);
     const turnsT = toRoll === L ? W - 1 : W; // turns the loser gets before the winner is done
     if (s.off[T] >= 1) {
-      if (allHome(s, T) && Math.ceil((15 - s.off[T]) / 4) > turnsT) return L;
+      if (allHome(s, T) && Math.ceil((N - s.off[T]) / 4) > turnsT) return L;
       continue;
     }
     let inWinnerHome = 0, outside = 0, low = 0;

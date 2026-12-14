@@ -11,7 +11,7 @@ const SLAB = 10.5;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
-let settings = { mode: 'ai', level: 'normal', coach: false };
+let settings = { mode: 'ai', level: 'normal', coach: false, variant: 'standard' };
 let score = [0, 0];
 let G = null, vis = null, token = 0, aiTok = null;
 const curPos = {};
@@ -278,6 +278,7 @@ function renderControls() {
       break;
     }
   }
+  if (!ONLINE && G.variant && G.variant !== 'standard' && G.phase !== 'over') st = `<span class="minfo">${VARIANTS[G.variant].name}</span> ` + st;
   if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
   $('status').innerHTML = st;
   $('controls').innerHTML = h;
@@ -293,11 +294,26 @@ function render() {
 let toastT = null;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1500); }
 
+// ---------- game variants ----------
+const VARIANTS = {
+  standard: { name: 'Backgammon', n: 15 },
+  nack: { name: 'Nackgammon', n: 15, help: `<p>Normal backgammon rules, with one change to the start: each side has <b>4 checkers back</b> instead of 2.</p><ul><li>2 on the 24-point and 2 on the 23-point</li><li>4 on the mid-point (13), 3 on the 8-point, 4 on the 6-point</li></ul><p>Invented by Nick "Nack" Ballard to make games longer and more about skill: the extra back checkers mean more fighting, more hits and more priming battles. Doubling, gammons and backgammons work as usual.</p>` },
+  hyper: { name: 'Hypergammon', n: 3, help: `<p>Backgammon with only <b>3 checkers each</b>, starting on your opponent's 1, 2 and 3 points (your 24, 23 and 22).</p><ul><li>All the normal rules: hitting, the bar, bearing off, doubling</li><li>First to bear off all 3 wins</li><li>Gammon if your opponent hasn't borne off any; backgammon if they still have one in your home board or on the bar</li></ul><p>Games take a few minutes and every roll matters. The computer plays it with the regular engine, which is tuned for 15 checkers, so treat its review as a rough guide.</p>` },
+};
+const NCH = () => (G && G.N) || 15;
+function variantState(v) {
+  const s = newState();
+  if (v === 'nack') { s.pts.fill(0); s.pts[23] = 2; s.pts[22] = 2; s.pts[12] = 4; s.pts[7] = 3; s.pts[5] = 4; s.pts[0] = -2; s.pts[1] = -2; s.pts[11] = -4; s.pts[16] = -3; s.pts[18] = -4; }
+  if (v === 'hyper') { s.pts.fill(0); s.pts[23] = 1; s.pts[22] = 1; s.pts[21] = 1; s.pts[0] = -1; s.pts[1] = -1; s.pts[2] = -1; s.off = [0, 0]; }
+  return s;
+}
+
 // ---------- game flow ----------
 function newGame(keepToken) {
   if (ONLINE) leaveOnline();
   token++;
-  G = { s: newState(), phase: 'opening', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: Date.now().toString(36), opening: true, couldDouble: false };
+  const vr = VARIANTS[settings.variant] ? settings.variant : 'standard';
+  G = { s: variantState(vr), variant: vr, N: VARIANTS[vr].n, phase: 'opening', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: Date.now().toString(36), opening: true, couldDouble: false };
   if (LOOK && !ONLINE) { LOOK = null; buildBoard(); }
   vis = buildVis(G.s);
   layoutAll(true); render(); save();
@@ -364,7 +380,7 @@ let autoKey = '', autoT = null;
 function autoTick() {
   if (CUR !== 'game' || !G || G.phase !== 'preroll' || G.offerFrom != null || isContact(G.s)) return;
   if (ONLINE && (ONLINE.spectator || ONLINE.game.status !== 'active')) return;
-  const w = raceDecided(G.s, G.turn); if (w < 0) return;
+  const w = raceDecided(G.s, G.turn, NCH()); if (w < 0) return;
   const key = [G.turn, G.s.off, ONLINE ? ONLINE.game.version : G.gid].join('|');
   if (key === autoKey) return;
   autoKey = key; clearTimeout(autoT);
@@ -379,7 +395,7 @@ function autoTick() {
 function claimDecided(w) {
   const l = 1 - w, type = G.s.off[l] > 0 ? 1 : 2;
   for (let i = 0; i < 24; i++) if (w === 0 ? G.s.pts[i] > 0 : G.s.pts[i] < 0) G.s.pts[i] = 0;
-  G.s.off[w] = 15;
+  G.s.off[w] = NCH();
   vis = buildVis(G.s); layoutAll(true);
   endGame(w, type, false);
 }
@@ -442,7 +458,7 @@ function done() {
   G.undo = []; G.sel = null; G.dests = null; G.hintArrows = null;
   G.rec.push({ t: 'turn', p, s0: G.turnStart, dice: G.dice.slice(), cube: { v: G.cube, o: G.cubeOwner }, couldDouble: !!G.couldDouble, opening: !!G.opening, s1: cloneS(G.s) });
   G.opening = false;
-  if (G.s.off[p] === 15) { endGame(p, winType(G.s, p), false); return; }
+  if (G.s.off[p] === NCH()) { endGame(p, winType(G.s, p), false); return; }
   G.turn = 1 - p; G.phase = 'preroll'; G.turnStart = null; G.played = []; G.remaining = []; G.required = 0; G.msg = '';
   // No legal move with any roll (e.g. on the bar against a closed board): skip that player's turn.
   if (stuckForAnyRoll(G.s, G.turn) && !stuckForAnyRoll(G.s, p)) {
@@ -773,7 +789,7 @@ function storeHistory() {
 }
 function saveHistory() {
   if (HIST.some(h => h.id === G.gid)) return;
-  HIST.push({ id: G.gid, date: Date.now(), mode: settings.mode, level: settings.level, names: names(), result: G.result, rec: G.rec, an: null, sum: null, cube: G.cube });
+  HIST.push({ id: G.gid, date: Date.now(), mode: settings.mode, level: settings.level, variant: G.variant || 'standard', names: names(), result: G.result, rec: G.rec, an: null, sum: null, cube: G.cube });
   storeHistory();
 }
 const lastHistoryId = () => HIST.length ? HIST[HIST.length - 1].id : null;
@@ -1564,7 +1580,12 @@ function renderHome() {
     <div class="homeTiles">
       <button class="modeCard tileBtn" id="hPlayAI"><span class="mIcon">${icon('cpu', 24)}</span><b>Computer</b><small>${lv[0].toUpperCase() + lv.slice(1)}</small></button>
       <button class="modeCard tileBtn" id="hPlayPP"><span class="mIcon">${icon('pass', 24)}</span><b>Pass &amp; play</b><small>One phone</small></button>
-    </div>`;
+    </div>
+    <div class="sect"><h3>Modes</h3><div class="card flush" id="hModes">
+      <div class="frow modeRow" data-mode="nack"><span class="mEmoji">⚔️</span><span class="fname"><b>Nackgammon</b><small>4 back checkers each · longer, tougher games</small></span><button class="b small ghost qBtn" data-help="nack" aria-label="How to play Nackgammon">?</button></div>
+      <div class="frow modeRow" data-mode="hyper"><span class="mEmoji">⚡</span><span class="fname"><b>Hypergammon</b><small>3 checkers each · games in minutes</small></span><button class="b small ghost qBtn" data-help="hyper" aria-label="How to play Hypergammon">?</button></div>
+      <div class="frow modeRow" data-mode="don"><span class="mEmoji">🎲</span><span class="fname"><b>Double or not</b><small>Cube drills graded by the engine${DON.best ? ` · best streak ${DON.best}` : ''}</small></span><button class="b small ghost qBtn" data-help="don" aria-label="How Double or not works">?</button></div>
+    </div></div>`;
   $('hMe').onclick = () => go('profile');
   if ($('hReq')) $('hReq').onclick = () => { NET.tab = 'play'; go('lobby'); };
   if ($('hRank')) $('hRank').onclick = () => openRankings();
@@ -1576,9 +1597,22 @@ function renderHome() {
       [['easy', 'Easy'], ['normal', 'Normal'], ['strong', 'Strong']].map(([k, l]) => ({ label: l, v: k, cls: k === settings.level ? 'primary' : '' })));
     if (!v) return;
     if (inProg && !ONLINE && !await confirmLeave()) return;
-    settings.level = v; if (settings.mode !== 'ai') score = [0, 0]; settings.mode = 'ai'; save(); newGame(); go('game');
+    settings.level = v; if (settings.mode !== 'ai' || settings.variant !== 'standard') score = [0, 0]; settings.mode = 'ai'; settings.variant = 'standard'; save(); newGame(); go('game');
   };
-  $('hPlayPP').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; openProfile(true); };
+  $('hPlayPP').onclick = async () => { if (inProg && !ONLINE && !await confirmLeave()) return; settings.variant = 'standard'; openProfile(true); };
+  $('hModes').onclick = async e => {
+    const q = e.target.closest('[data-help]');
+    if (q) { e.stopPropagation(); const k = q.dataset.help; await modal(k === 'don' ? 'Double or not' : VARIANTS[k].name, k === 'don' ? DON_HELP : VARIANTS[k].help, [{ label: 'Got it', v: 0, cls: 'primary' }]); return; }
+    const r = e.target.closest('[data-mode]'); if (!r) return;
+    const k = r.dataset.mode;
+    if (k === 'don') return openDon();
+    const v = await modal(VARIANTS[k].name, `<p class="mnote">Who do you want to play?</p>`, [{ label: 'Pass & play', v: 'pp' }, { label: 'Computer', v: 'ai', cls: 'primary' }]);
+    if (!v) return;
+    if (inProg && !ONLINE && !await confirmLeave()) return;
+    settings.variant = k; score = [0, 0];
+    if (v === 'pp') { openProfile(true); return; }
+    settings.mode = 'ai'; save(); newGame(); go('game');
+  };
 }
 
 // ----- profile & settings (under your avatar) -----
