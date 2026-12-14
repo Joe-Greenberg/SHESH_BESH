@@ -1868,7 +1868,7 @@ function buildBoard() {
   const svg = $('board');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   let h = boardBase();
-  h += `<g id="hlLayer"></g><g id="ckLayer">`;
+  h += `<g id="hlLayer"></g><g id="trailLayer"></g><g id="ckLayer">`;
   for (let id = 0; id < 30; id++) {
     const b = id >= 15;
     h += `<g class="ck" id="ck${id}"><g class="ci">${checkerShape(EQ('checkers'), b ? 1 : 0, 'cg')}</g></g>`;
@@ -1916,6 +1916,26 @@ function placeDice() {
 // ---------- layout / animation ----------
 let reorderTimer = null;
 function tf(p) { return `translate(${p.x}px,${p.y}px) scale(1,${p.slab ? 0.3 : 1})`; }
+// chalk pieces leave a dusty streak behind them that fades after a second
+function chalkStreak(a, b, side, dur) {
+  const layer = $('trailLayer'); if (!layer) return;
+  const S = CHECKERS[EQ('checkers')], col = S.s[side].a, len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 4) return;
+  const ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'g');
+  g.setAttribute('filter', 'url(#cgchalk)');
+  const r = seeded(Math.round(a.x * 7 + b.y));
+  for (let k = 0; k < 3; k++) { // a few overlapping strokes so it looks rubbed on, not drawn with a pen
+    const pth = document.createElementNS(ns, 'path'), o = (k - 1) * 5 + (r() - .5) * 3;
+    const nx = -(b.y - a.y) / len * o, ny = (b.x - a.x) / len * o;
+    pth.setAttribute('d', `M${(a.x + nx).toFixed(1)} ${(a.y + ny).toFixed(1)}L${(b.x + nx).toFixed(1)} ${(b.y + ny).toFixed(1)}`);
+    pth.setAttribute('stroke', col); pth.setAttribute('stroke-width', (9 + r() * 6).toFixed(1)); pth.setAttribute('stroke-linecap', 'round');
+    pth.setAttribute('stroke-opacity', (.25 + r() * .2).toFixed(2)); pth.setAttribute('fill', 'none');
+    pth.style.strokeDasharray = len; pth.style.strokeDashoffset = len;
+    pth.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: dur, easing: 'cubic-bezier(.3,.75,.3,1)', fill: 'forwards' });
+    g.appendChild(pth);
+  }
+  layer.appendChild(g);
+  g.animate([{ opacity: 1 }, { opacity: 1, offset: .35 }, { opacity: 0 }], { duration: dur + 1000, fill: 'forwards' }).onfinish = () => g.remove();
+}
 function layoutAll(animate) {
   const layer = $('ckLayer');
   const order = [];
@@ -1934,7 +1954,9 @@ function layoutAll(animate) {
     if (animate && old) {
       const dist = Math.hypot(old.x - p.x, old.y - p.y);
       layer.appendChild(el);
-      el.animate([{ transform: tf(old) }, { transform: tf(p) }], { duration: Math.min(420, 200 + dist * 0.45), easing: 'cubic-bezier(.3,.75,.3,1)' });
+      const dur = Math.min(420, 200 + dist * 0.45);
+      el.animate([{ transform: tf(old) }, { transform: tf(p) }], { duration: dur, easing: 'cubic-bezier(.3,.75,.3,1)' });
+      if ((CHECKERS[EQ('checkers')] || {}).kind === 'chalk' && !p.slab) chalkStreak(old, p, id >= 15 ? 1 : 0, dur);
     }
     curPos[id] = p;
   }
@@ -2901,6 +2923,8 @@ const BOARDS = {
   walnut: { name: 'Classic walnut', free: true, frame: ['#4f3424', '#2b1b11'], felt: ['#22523f', '#1b4434'], pa: '#d9c79f', pb: '#a54e33', bar: '#24170f', tray: '#1d130c', grain: '#7a5238', noise: .10 },
   tournament: { name: 'Tournament', free: true, frame: ['#30343c', '#15181d'], felt: ['#1f506b', '#173e55'], pa: '#ece6d8', pb: '#b8352b', bar: '#111418', tray: '#0f1215', noise: .08 },
   midnight: { name: 'Midnight', free: true, frame: ['#232a38', '#0e121a'], felt: ['#1e2636', '#171d2a'], pa: '#9fb3d6', pb: '#465674', bar: '#0b0e14', tray: '#0a0d12', noise: .05 },
+  jerusalem: { name: 'Jerusalem stone', frame: ['#d8c093', '#9c7d4f'], felt: ['#ecdfc3', '#e2d2b0'], pa: '#b0814a', pb: '#6e7c55', bar: '#c9ae80', tray: '#c2a678', stone: true, noise: .09, unlock: 'owner', hint: 'Founder edition' },
+  chalk: { name: 'Chalkboard', frame: ['#76543a', '#45301f'], felt: ['#2f3a36', '#26302c'], pa: '#f1efe4', pb: '#f2c86e', bar: '#5a3f2a', tray: '#1f2724', chalk: true, grain: '#a07a55', noise: .14, unlock: 'owner', hint: 'Founder edition' },
   marble: { name: 'Marble', frame: ['#efece7', '#bbb5ab'], felt: ['#f7f4ef', '#e9e4dc'], pa: '#3a3a40', pb: '#a8977c', bar: '#d6d0c6', tray: '#cfc8bd', veins: true, noise: .04, unlock: 'wins5', hint: 'Win 5 games against the computer' },
   gold: { name: 'Gold leaf', frame: ['#e7c45a', '#7a5714'], felt: ['#191512', '#0e0b09'], pa: '#d9b443', pb: '#6e5620', bar: '#2a2116', tray: '#201910', shine: true, noise: .06, unlock: 'strong3', hint: 'Beat the Strong computer 3 times' },
   neon: { name: 'Neon arcade', frame: ['#1a0b33', '#06020f'], felt: ['#0b0618', '#07030f'], pa: '#18e7ff', pb: '#ff2bd6', bar: '#05020b', tray: '#05020b', neon: true, unlock: 'games10', hint: 'Play 10 games' },
@@ -2915,6 +2939,9 @@ const CHECKERS = {
   ruby: { name: 'Pearl & ruby', free: true, kind: 'disc', s: [{ a: '#fffaf2', b: '#ddd3c4', st: '#a49a88', ring: 'rgba(0,0,0,.10)' }, { a: '#d8434c', b: '#6c1016', st: '#3a0609', ring: 'rgba(255,255,255,.16)' }] },
   gold: { name: 'Solid gold', kind: 'disc', s: [{ a: '#fff2bd', b: '#c08f17', st: '#7d5a0b', ring: 'rgba(120,80,0,.35)' }, { a: '#4a4a52', b: '#0e0e12', st: '#c9a23a', ring: 'rgba(212,175,55,.55)' }], unlock: 'gammon', hint: 'Win a gammon' },
   diamond: { name: 'Diamonds', kind: 'gem', s: [{ a: '#ffffff', b: '#a9dcff', st: '#6fa7cf' }, { a: '#5a6078', b: '#0b0d14', st: '#8a93b5' }], unlock: 'bg', hint: 'Win a backgammon' },
+  coins: { name: 'Quarters & pennies', kind: 'usacoin', s: [{ a: '#fbfcfd', b: '#8b96a1', st: '#59626c', mark: '#6c7782', type: 'quarter' }, { a: '#f0a877', b: '#7d3b16', st: '#4e2109', mark: '#6b3011', type: 'penny' }], unlock: 'owner', hint: 'Founder edition' },
+  hewn: { name: 'Hewn stone', kind: 'hewn', s: [{ a: '#f4ead2', b: '#cdb88f', st: '#9c8460', mark: '#8a7250' }, { a: '#8b7a66', b: '#4b3f33', st: '#2c241c', mark: '#d9c9a8' }], unlock: 'owner', hint: 'Founder edition' },
+  chalkpc: { name: 'Chalk', kind: 'chalk', s: [{ a: '#fbfaf3', b: '#dcd9cc', st: '#bdb9aa' }, { a: '#9cc9ec', b: '#5e95c4', st: '#3f6f99' }], unlock: 'owner', hint: 'Founder edition' },
   avion: { name: 'Avion chips', kind: 'avion', s: [{ a: '#ffffff', b: '#d9eef6', st: '#6fa9c9', spot: '#80BEDD', mark: '#4f97c2' }, { a: '#2a6d97', b: '#143e5c', st: '#0b2538', spot: '#A3DEEC', mark: '#ffffff' }], unlock: 'avion', hint: 'Avion Funding edition' },
   chips: { name: 'Poker chips', kind: 'chip', s: [{ a: '#e13b3b', b: '#a81f1f', st: '#6d0f0f' }, { a: '#2a2a2e', b: '#0d0d10', st: '#000' }], unlock: 'takewin', hint: 'Take a double and win the game' },
   caps: { name: 'Bottle caps', kind: 'cap', s: [{ a: '#f2f2f2', b: '#9c9c9c', st: '#6c6c6c', dot: '#d23a2a' }, { a: '#46b866', b: '#1d5e2f', st: '#123d1e', dot: '#f2c94c' }], unlock: 'acc80', hint: 'Score 80+ accuracy in a game' },
@@ -2941,9 +2968,9 @@ let LOOK = null;
 const EQ = cat => (LOOK && LOOK[cat]) || PROF.equip[cat];
 const curBoard = () => BOARDS[EQ('board')] || BOARDS.walnut;
 // rarity: 0 common, 1 rare, 2 epic, 3 legendary
-const TIER = { board: { walnut: 0, tournament: 0, midnight: 0, neon: 1, marble: 1, kitchen: 1, gold: 2, casino: 3, brighton: 4, brightonlogo: 4, avion: 4 }, checkers: { classic: 0, ruby: 0, ducks: 1, chips: 1, gold: 1, caps: 2, diamond: 3, avion: 4 } };
+const TIER = { board: { walnut: 0, tournament: 0, midnight: 0, neon: 1, marble: 1, kitchen: 1, gold: 2, casino: 3, brighton: 4, brightonlogo: 4, avion: 4, jerusalem: 4, chalk: 4 }, checkers: { classic: 0, ruby: 0, ducks: 1, chips: 1, gold: 1, caps: 2, diamond: 3, avion: 4, coins: 4, chalkpc: 4, hewn: 4 } };
 const TIER_NAME = ['Common', 'Rare', 'Epic', 'Legendary', 'Founder'];
-const ONLINE_HINT = { wins5: 'Win 5 online games', strong3: 'Win 3 online matches', games10: 'Play 10 online games', loss5: 'Lose 5 online games', cube8: 'Win an online game with the cube at 8+', gammon: 'Win a gammon online', bg: 'Win a backgammon online', takewin: 'Take a double online and win that game', acc80: '80+ accuracy in an online game', blunder3: '3 blunders in one online game', brighton: 'Owner only', avion: 'Owner only' };
+const ONLINE_HINT = { wins5: 'Win 5 online games', strong3: 'Win 3 online matches', games10: 'Play 10 online games', loss5: 'Lose 5 online games', cube8: 'Win an online game with the cube at 8+', gammon: 'Win a gammon online', bg: 'Win a backgammon online', takewin: 'Take a double online and win that game', acc80: '80+ accuracy in an online game', blunder3: '3 blunders in one online game', brighton: 'Owner only', avion: 'Owner only', owner: 'Owner only' };
 
 // ---------- drawing helpers ----------
 function seeded(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -2960,7 +2987,8 @@ function noiseURL() {
 }
 function checkerDefs(setId, pfx) {
   const S = CHECKERS[setId] || CHECKERS.classic;
-  return S.s.map((c, i) => `<radialGradient id="${pfx}${i}" cx="36%" cy="30%" r="75%"><stop offset="0" stop-color="${c.a}"/><stop offset="1" stop-color="${c.b}"/></radialGradient>`).join('');
+  return S.s.map((c, i) => `<radialGradient id="${pfx}${i}" cx="36%" cy="30%" r="75%"><stop offset="0" stop-color="${c.a}"/><stop offset="1" stop-color="${c.b}"/></radialGradient>`).join('')
+    + (S.kind === 'chalk' || S.kind === 'hewn' ? `<filter id="${pfx}chalk" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="4" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.9 1.5" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>` : '');
 }
 function checkerShape(setId, side, pfx) {
   const S = CHECKERS[setId] || CHECKERS.classic, c = S.s[side], g = `url(#${pfx}${side})`;
@@ -2973,6 +3001,40 @@ function checkerShape(setId, side, pfx) {
       let h = shadow + `<circle r="18.6" fill="${g}" stroke="${c.st}" stroke-width="1.2"/>`;
       for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; h += `<rect x="-3" y="-18.6" width="6" height="5" fill="#f5f5f5" transform="rotate(${k * 45})"/>`; }
       return h + `<circle r="11.5" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.4" stroke-dasharray="3 3"/><circle r="8" fill="rgba(255,255,255,.12)"/>`;
+    }
+    case 'chalk': { // a stick-of-chalk disc: rough edge, dusty grain, smudged rim
+      const r = seeded(side + 11); let pts = [];
+      for (let k = 0; k < 36; k++) { const rr = 18 + (r() - .5) * 1.6, a = k * Math.PI / 18; pts.push((rr * Math.cos(a)).toFixed(2) + ',' + (rr * Math.sin(a)).toFixed(2)); }
+      return `<ellipse cx="1.5" cy="3" rx="18.4" ry="18" fill="rgba(0,0,0,.30)"/><polygon points="${pts.join(' ')}" fill="${c.b}" opacity=".9"/><g filter="url(#${pfx}chalk)"><polygon points="${pts.join(' ')}" fill="${g}"/><circle r="13.5" fill="none" stroke="${c.st}" stroke-opacity=".35" stroke-width="2.4"/><circle r="6" fill="#fff" opacity=".18"/></g>`;
+    }
+    case 'hewn': { // a squared block of hewn stone: chiselled edges, tooled face, carved Star of David
+      const r = seeded(side * 5 + 3), j = () => ((r() - .5) * 1.4).toFixed(2);
+      const sq = `M${-17 + +j()} ${-16.5 + +j()}L${-3} ${-17.4 + +j()}L${16.8 + +j()} ${-16.6 + +j()}L${17.4 + +j()} ${2}L${16.6 + +j()} ${16.8 + +j()}L${1} ${17.3 + +j()}L${-16.8 + +j()} ${16.6 + +j()}L${-17.4 + +j()} ${-1}Z`;
+      let h = `<rect x="-16" y="-14.5" width="34" height="34" rx="3" fill="rgba(0,0,0,.35)"/><path d="${sq}" fill="${c.st}"/>`;
+      h += `<path d="M-13.6 -13.4L13.6 -13.4L13.6 13.4L-13.6 13.4Z" fill="${g}" filter="url(#${pfx}chalk)"/><path d="M-13.6 -13.4L13.6 -13.4L13.6 13.4L-13.6 13.4Z" fill="${g}" opacity=".55"/>`;
+      h += `<path d="M-13.6 13.4L-13.6 -13.4L13.6 -13.4" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1"/><path d="M13.6 -13.4L13.6 13.4L-13.6 13.4" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="1"/>`;
+      for (let k = 0; k < 6; k++) { const y = -11 + k * 4.4 + +j(); h += `<path d="M-12 ${y.toFixed(1)}L12 ${(y + +j()).toFixed(1)}" stroke="${c.mark}" stroke-opacity=".18" stroke-width=".7"/>`; }
+      const tri = rot => { let p = []; for (let k = 0; k < 3; k++) { const ang = (rot + k * 120 - 90) * Math.PI / 180; p.push((8 * Math.cos(ang)).toFixed(2) + ',' + (8 * Math.sin(ang)).toFixed(2)); } return p.join(' '); };
+      return h + `<g fill="none" stroke-linejoin="round"><g stroke="#000" stroke-opacity=".35" stroke-width="2.1" transform="translate(.5,.6)"><polygon points="${tri(0)}"/><polygon points="${tri(60)}"/></g><g stroke="${c.mark}" stroke-opacity=".85" stroke-width="1.6"><polygon points="${tri(0)}"/><polygon points="${tri(60)}"/></g></g>`;
+    }
+    case 'usacoin': { // quarter (reeded edge) or penny (smooth edge), with a profile on the face
+      const q = c.type === 'quarter';
+      let h = shadow + `<circle r="18.8" fill="${c.st}"/>`;
+      if (q) for (let k = 0; k < 60; k++) h += `<rect x="-.5" y="-18.8" width="1" height="2" fill="${c.a}" opacity=".6" transform="rotate(${k * 6})"/>`;
+      h += `<circle r="${q ? 16.6 : 17.8}" fill="${g}"/><circle r="15.2" fill="none" stroke="${c.mark}" stroke-opacity=".55" stroke-width=".9"/>`;
+      // rim lettering, suggested by small dashes
+      for (let k = 0; k < 22; k++) { const a = -150 + k * 9.5; h += `<rect x="-.55" y="-14.2" width="1.1" height="1.9" rx=".4" fill="${c.mark}" opacity=".55" transform="rotate(${a})"/>`; }
+      // a bust in profile (facing left on the quarter, right on the penny)
+      const prof = `M3.8 -9.5C0.5 -10.2 -3.2 -8.4 -4 -5C-4.4 -3.4 -5.6 -2.6 -6.2 -1.4C-5.4 -1 -5 -.6 -5.2 .2C-4.6 .6 -4.8 1.4 -5 2.2C-4.4 2.8 -3.6 3.4 -2.6 3.4C-2 5 -1.4 6.4 -.6 7.6L-.2 9.4L7.6 9.4C7.2 6.6 6.8 4.6 7.4 2.4C8.6 -1.8 8 -7.4 3.8 -9.5Z`;
+      h += `<path d="${prof}" fill="${c.mark}" fill-opacity=".5" stroke="#fff" stroke-opacity=".35" stroke-width=".6" ${q ? '' : 'transform="scale(-1,1)"'}/>`;
+      return h + shine;
+    }
+    case 'coin': { // reeded edge, raised rim, embossed star
+      let h = shadow + `<circle r="18.8" fill="${c.st}"/>`;
+      for (let k = 0; k < 48; k++) h += `<rect x="-.6" y="-18.8" width="1.2" height="2.2" fill="${c.a}" opacity=".55" transform="rotate(${k * 7.5})"/>`;
+      h += `<circle r="16.4" fill="${g}"/><circle r="13.6" fill="none" stroke="${c.mark}" stroke-opacity=".7" stroke-width="1.2"/><circle r="12.4" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/>`;
+      let pts = []; for (let k = 0; k < 10; k++) { const r = k % 2 ? 3.4 : 7.6, a = -Math.PI / 2 + k * Math.PI / 5; pts.push((r * Math.cos(a)).toFixed(2) + ',' + (r * Math.sin(a)).toFixed(2)); }
+      return h + `<polygon points="${pts.join(' ')}" fill="${c.mark}" fill-opacity=".55" stroke="#fff" stroke-opacity=".4" stroke-width=".6"/>` + shine;
     }
     case 'avion': { // chip with the Avion "A": a chevron with no crossbar
       let h = shadow + `<circle r="18.6" fill="${g}" stroke="${c.st}" stroke-width="1.2"/>`;
@@ -2998,18 +3060,26 @@ function boardBaseThemed(T) {
   <linearGradient id="ptsh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
   ${T.cloth ? `<pattern id="cloth" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#f7efe2"/><rect width="12" height="12" fill="#d64545" opacity=".55"/><rect x="12" y="12" width="12" height="12" fill="#d64545" opacity=".55"/><rect x="12" width="12" height="12" fill="#d64545" opacity=".22"/><rect y="12" width="12" height="12" fill="#d64545" opacity=".22"/></pattern>` : ''}
   ${T.brighton === 'pattern' ? `<pattern id="bmark" width="64" height="64" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)">${brightonMark(16, 16, 0.075, 0.3)}${brightonMark(48, 48, 0.075, 0.3)}</pattern>` : ''}
+  ${T.stone ? `<pattern id="stone" width="80" height="44" patternUnits="userSpaceOnUse"><rect width="80" height="44" fill="none"/><path d="M0 0.5H80M0 22.5H80M40 0V22M0 22V44M80 22V44" stroke="#a88f66" stroke-opacity=".45" stroke-width="1.2"/><path d="M3 3H37M43 3H77M3 25H77" stroke="#fff8e8" stroke-opacity=".35" stroke-width="1"/></pattern>` : ''}
+  ${T.inlay ? `<linearGradient id="pearl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbf7ee"/><stop offset=".35" stop-color="#e6e9ee"/><stop offset=".6" stop-color="#f3e6dc"/><stop offset=".8" stop-color="#e0ece6"/><stop offset="1" stop-color="#f7f1e4"/></linearGradient>` : ''}
   ${T.noise && noiseURL() ? `<pattern id="noise" width="96" height="96" patternUnits="userSpaceOnUse"><image href="${noiseURL()}" width="96" height="96"/></pattern>` : ''}
   </defs>`;
   const fx = [M, M + 7 * C];
   h += `<rect width="${W}" height="${H}" rx="14" fill="url(#wood)"/>`;
   if (T.grain) { const r = seeded(3); for (let i = 0; i < 26; i++) { const y = r() * H, a = 3 + r() * 6; h += `<path d="M0 ${y.toFixed(1)}C${W * .3} ${(y + a).toFixed(1)} ${W * .6} ${(y - a).toFixed(1)} ${W} ${(y + a / 2).toFixed(1)}" fill="none" stroke="${T.grain}" stroke-opacity="${(.08 + r() * .12).toFixed(2)}" stroke-width="${(0.6 + r() * 1.6).toFixed(1)}"/>`; } }
   if (T.veins) { const r = seeded(9); for (let i = 0; i < 9; i++) { let x = r() * W, y = r() * H, d = `M${x.toFixed(0)} ${y.toFixed(0)}`; for (let k = 0; k < 5; k++) { x += (r() - .3) * 90; y += (r() - .5) * 60; d += `L${x.toFixed(0)} ${y.toFixed(0)}`; } h += `<path d="${d}" fill="none" stroke="#8c867c" stroke-opacity=".35" stroke-width="${(0.5 + r()).toFixed(1)}"/>`; } }
+  if (T.inlay) { // mother-of-pearl diamonds set into the frame
+    for (let x = 18; x < W - 10; x += 26) for (const y of [M / 2 + 0.5, H - M / 2 - 0.5]) h += `<path d="M${x} ${y - 4}L${x + 6} ${y}L${x} ${y + 4}L${x - 6} ${y}Z" fill="url(#pearl)" opacity=".85"/>`;
+    for (let y = 26; y < H - 20; y += 26) for (const x of [M / 2 + 0.5]) h += `<path d="M${x} ${y - 6}L${x + 4} ${y}L${x} ${y + 6}L${x - 4} ${y}Z" fill="url(#pearl)" opacity=".85"/>`;
+  }
   if (T.shine) h += `<rect width="${W}" height="${H}" rx="14" fill="none" stroke="#fff3c4" stroke-opacity=".5" stroke-width="2"/>`;
   for (const x of fx) {
     h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="${T.cloth ? 'url(#cloth)' : 'url(#felt)'}"/>`;
     if (T.noise && noiseURL()) h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="url(#noise)" opacity="${T.noise}"/>`;
     h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>`;
     if (T.brighton === 'pattern') h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="url(#bmark)"/>`;
+    if (T.stone) h += `<rect x="${x}" y="${M}" width="${6 * C}" height="${H - 2 * M}" fill="url(#stone)"/>`;
+    if (T.chalk) { const r = seeded(x); for (let i = 0; i < 7; i++) { const cx = x + r() * 6 * C, cy = M + r() * (H - 2 * M); h += `<ellipse cx="${cx.toFixed(0)}" cy="${cy.toFixed(0)}" rx="${(30 + r() * 50).toFixed(0)}" ry="${(10 + r() * 18).toFixed(0)}" fill="#fff" opacity="${(.025 + r() * .03).toFixed(3)}" transform="rotate(${(r() * 40 - 20).toFixed(0)} ${cx.toFixed(0)} ${cy.toFixed(0)})"/>`; } }
   }
   h += `<rect x="${M + 6 * C + 3}" y="${M}" width="${C - 6}" height="${H - 2 * M}" rx="3" fill="${T.bar}"/>`;
   h += `<rect x="${M + 13 * C + TG}" y="${M}" width="${C}" height="${H - 2 * M}" rx="6" fill="${T.tray}"/>`;
@@ -3020,6 +3090,13 @@ function boardBaseThemed(T) {
   for (let k = 0; k < 24; k++) {
     const cx = colX(ptCol(k)), top = k >= 12, L = PT_LEN(), y0 = top ? M : H - M, y1 = top ? M + L : H - M - L;
     const col = k % 2 === 0 ? T.pa : T.pb, d = `M${cx - C / 2 + 1.5} ${y0}L${cx + C / 2 - 1.5} ${y0}L${cx} ${y1}Z`;
+    if (T.chalk) { // hand-drawn chalk outline: a few wobbly passes and a light fill
+      const r = seeded(k * 7 + 1), j = () => (r() - .5) * 2.2;
+      h += `<path d="${d}" fill="${col}" fill-opacity=".10"/>`;
+      for (let pass = 0; pass < 3; pass++) h += `<path d="M${(cx - C / 2 + 3 + j()).toFixed(1)} ${(y0 + j()).toFixed(1)}L${(cx + j()).toFixed(1)} ${(y1 + j()).toFixed(1)}L${(cx + C / 2 - 3 + j()).toFixed(1)} ${(y0 + j()).toFixed(1)}" fill="none" stroke="${col}" stroke-opacity="${(.45 + r() * .35).toFixed(2)}" stroke-width="${(1 + r() * 1.2).toFixed(1)}" stroke-linecap="round" stroke-dasharray="${(14 + r() * 30).toFixed(0)} ${(1 + r() * 3).toFixed(1)}"/>`;
+      continue;
+    }
+    if (T.inlay) { h += `<path d="${d}" fill="${col}" stroke="${k % 2 ? 'url(#pearl)' : '#3a2416'}" stroke-width="1.4" stroke-opacity=".8"/>`; continue; }
     if (T.neon) h += `<path d="${d}" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".35" stroke-width="5"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
     else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
   }
@@ -5163,7 +5240,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'b7f920b73337';
+const APP_BUILD = '0649a19441b0';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
