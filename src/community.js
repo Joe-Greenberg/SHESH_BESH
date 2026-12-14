@@ -363,6 +363,7 @@ async function openPlayer(id) {
   if (mine) btns.push({ label: 'Go to match', v: 'go', cls: 'primary' });
   if (live) btns.push({ label: 'Watch', v: 'watch' });
   if (!live && !mine && (isFriend || !p.private)) btns.push({ label: 'Challenge', v: 'ch', cls: 'primary' });
+  if (MYPROF && MYPROF.is_admin && id !== ME.id) btns.push({ label: '🎁 Gift', v: 'gift' });
   btns.push({ label: 'Close', v: 0 });
   const v = await modal(p.display_name, `<div class="fhead">${avatarSVG(p.avatar, 72)}<div><b>@${esc(p.username)}</b><small>Rating ${Math.round(p.rating)} · ${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small><small>${statusTxt(p)}${dirRow && dirRow.mutual ? ` · ${dirRow.mutual} mutual friend${dirRow.mutual > 1 ? 's' : ''}` : ''}</small></div></div>
     <div class="h2h">${w + l ? `You vs ${esc(p.display_name)}: <b>${w}–${l}</b>` : 'You haven\'t played each other yet'}</div>
@@ -371,6 +372,7 @@ async function openPlayer(id) {
   if (v === 'ch') challengeSetup(p);
   if (v === 'watch') openWatch(live);
   if (v === 'go') openOnlineGame(mine);
+  if (v === 'gift') giftTo(p);
   if (v === 'add') { const { data, error } = await SB.rpc('friend_request_id', { p_user: id }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); if (!error) notifyPush('friend', { user_id: id }); afterFriendChange(); }
   if (v === 'accept') { await SB.rpc('friend_respond', { p_user: id, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: id }); afterFriendChange(); }
   if (v === 'remove' && await modal('Remove friend?', `<p>Remove ${esc(p.display_name)} from your friends?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) { await SB.rpc('friend_remove', { p_user: id }); afterFriendChange(); }
@@ -460,4 +462,26 @@ function renderWatchers() {
     const ps = await Promise.all(ids.map(id => getProfile(id)));
     modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
   };
+}
+
+// ----- owner: gift any board, checkers, dice or cube -----
+async function giftTo(p) {
+  const { data: has } = await SB.from('item_grants').select('item').eq('user_id', p.id);
+  const owned = new Set((has || []).map(x => x.item));
+  const cats = [['board', 'Boards'], ['checkers', 'Checkers'], ['dice', 'Dice'], ['cube', 'Cube']];
+  const list = cats.map(([cat, lab]) => `<h3 class="gH">${lab}</h3>` + Object.entries(SHOP[cat]).filter(([, it]) => !it.free).map(([id, it]) => {
+    const k = cat + ':' + id, got = owned.has(k);
+    return `<label class="gRow${got ? ' got' : ''}"><input type="radio" name="gift" value="${k}" ${got ? 'disabled' : ''}><span>${esc(it.name)}</span><small>${got ? 'already gifted' : ''}</small></label>`;
+  }).join('')).join('');
+  const v = await modal(`Gift to ${p.display_name}`, `<div class="gList">${list}</div><input id="giftNote" class="tin" maxlength="80" placeholder="Note (optional), e.g. Happy Hanukkah">`,
+    [{ label: 'Cancel', v: 0 }, { label: 'Send gift', v: 'send', cls: 'primary' }], () => {
+      const r = document.querySelector('input[name=gift]:checked');
+      return r ? { item: r.value, note: $('giftNote').value } : null;
+    });
+  if (v !== 'send') return;
+  const pick = modal.lastValue;
+  if (!pick) { toast('Pick something to gift'); return giftTo(p); }
+  const { data, error } = await SB.rpc('owner_gift', { p_to: p.id, p_item: pick.item, p_note: pick.note || null });
+  if (error) { toast(errMsg(error, 'Couldn\'t send the gift')); return; }
+  toast(data ? `Gift sent to ${p.display_name}` : `${p.display_name} already has that`);
 }

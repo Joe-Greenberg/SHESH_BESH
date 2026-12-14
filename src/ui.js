@@ -681,13 +681,13 @@ function staticBoardInner(s, opt) {
 
 // ---------- coach (practice vs computer only) ----------
 function coachOn() { return settings.coach && settings.mode === 'ai'; }
-function modal(title, bodyHtml, buttons) {
+function modal(title, bodyHtml, buttons, collect) {
   return new Promise(res => {
     $('mTitle').textContent = title;
     $('mBody').innerHTML = bodyHtml;
     $('mBtns').innerHTML = buttons.map((b, i) => `<button class="b ${b.cls || ''}" data-i="${i}">${b.label}</button>`).join('');
     $('modalWrap').classList.add('open');
-    $('mBtns').onclick = e => { const t = e.target.closest('[data-i]'); if (!t) return; $('modalWrap').classList.remove('open'); res(buttons[+t.dataset.i].v); };
+    $('mBtns').onclick = e => { const t = e.target.closest('[data-i]'); if (!t) return; modal.lastValue = collect ? collect() : undefined; $('modalWrap').classList.remove('open'); res(buttons[+t.dataset.i].v); };
   });
 }
 const fmtEq = e => (e >= 0 ? '+' : '−') + Math.abs(e).toFixed(3);

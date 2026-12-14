@@ -283,6 +283,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 header #dicebox{cursor:pointer;width:auto;min-width:72px;padding:0 8px}header #dicebox .die{width:30px;height:30px}header #dicebox .die.next{filter:drop-shadow(0 0 4px #f2c14e)}header #dicebox .die.used{opacity:.35}
 .lcNote{margin-top:6px;font-size:12px;color:var(--muted);font-weight:400}
 .watchChip{position:absolute;z-index:4;top:6px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(10,16,14,.72);color:var(--ink);font:inherit;font-size:12px;font-weight:600;backdrop-filter:blur(6px)}
+.gList{max-height:46vh;overflow:auto;margin-bottom:10px}.gH{margin:12px 0 4px;font-size:13px;color:var(--muted)}.gRow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.06)}.gRow span{flex:1}.gRow small{color:var(--muted)}.gRow.got{opacity:.5}
 /* calmer home */
 .brand.slim .hero{max-height:230px}.brand.slim .hero .sboard{margin-top:0}.brand.slim h1{font-size:28px;padding:30px 0 10px}
 .reqPill{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 16px;border-radius:14px;border:1px solid rgba(242,193,78,.35);background:rgba(242,193,78,.08);color:var(--ink);font:inherit;font-weight:600;font-size:14px}
@@ -2461,13 +2462,13 @@ function staticBoardInner(s, opt) {
 
 // ---------- coach (practice vs computer only) ----------
 function coachOn() { return settings.coach && settings.mode === 'ai'; }
-function modal(title, bodyHtml, buttons) {
+function modal(title, bodyHtml, buttons, collect) {
   return new Promise(res => {
     $('mTitle').textContent = title;
     $('mBody').innerHTML = bodyHtml;
     $('mBtns').innerHTML = buttons.map((b, i) => `<button class="b ${b.cls || ''}" data-i="${i}">${b.label}</button>`).join('');
     $('modalWrap').classList.add('open');
-    $('mBtns').onclick = e => { const t = e.target.closest('[data-i]'); if (!t) return; $('modalWrap').classList.remove('open'); res(buttons[+t.dataset.i].v); };
+    $('mBtns').onclick = e => { const t = e.target.closest('[data-i]'); if (!t) return; modal.lastValue = collect ? collect() : undefined; $('modalWrap').classList.remove('open'); res(buttons[+t.dataset.i].v); };
   });
 }
 const fmtEq = e => (e >= 0 ? '+' : '−') + Math.abs(e).toFixed(3);
@@ -3636,7 +3637,7 @@ async function startNet() {
   await loadRequests();
   // live updates can drop while the phone sleeps: refresh requests when the app comes back and every 30 seconds
   if (!NET.reqPoll) {
-    NET.reqPoll = setInterval(() => { if (!document.hidden) loadRequests(); }, 30000);
+    NET.reqPoll = setInterval(() => { if (!document.hidden) { loadRequests(); if (++NET.reqTick % 2 === 0) loadFriends().then(() => refreshFriendsUI()).catch(() => { }); } }, 30000); NET.reqTick = 0;
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadRequests(); if (typeof loadGames === 'function') loadGames().catch(() => { }); } });
   }
   startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
@@ -4500,6 +4501,7 @@ async function openPlayer(id) {
   if (mine) btns.push({ label: 'Go to match', v: 'go', cls: 'primary' });
   if (live) btns.push({ label: 'Watch', v: 'watch' });
   if (!live && !mine && (isFriend || !p.private)) btns.push({ label: 'Challenge', v: 'ch', cls: 'primary' });
+  if (MYPROF && MYPROF.is_admin && id !== ME.id) btns.push({ label: '🎁 Gift', v: 'gift' });
   btns.push({ label: 'Close', v: 0 });
   const v = await modal(p.display_name, `<div class="fhead">${avatarSVG(p.avatar, 72)}<div><b>@${esc(p.username)}</b><small>Rating ${Math.round(p.rating)} · ${p.wins}W ${p.losses}L${p.rated_games < 10 ? ' · provisional' : ''}</small><small>${statusTxt(p)}${dirRow && dirRow.mutual ? ` · ${dirRow.mutual} mutual friend${dirRow.mutual > 1 ? 's' : ''}` : ''}</small></div></div>
     <div class="h2h">${w + l ? `You vs ${esc(p.display_name)}: <b>${w}–${l}</b>` : 'You haven\'t played each other yet'}</div>
@@ -4508,6 +4510,7 @@ async function openPlayer(id) {
   if (v === 'ch') challengeSetup(p);
   if (v === 'watch') openWatch(live);
   if (v === 'go') openOnlineGame(mine);
+  if (v === 'gift') giftTo(p);
   if (v === 'add') { const { data, error } = await SB.rpc('friend_request_id', { p_user: id }); toast(error ? errMsg(error) : data === 'accepted' ? 'You\'re friends' : 'Request sent'); if (!error) notifyPush('friend', { user_id: id }); afterFriendChange(); }
   if (v === 'accept') { await SB.rpc('friend_respond', { p_user: id, p_accept: true }); toast('You\'re friends'); notifyPush('friend', { user_id: id }); afterFriendChange(); }
   if (v === 'remove' && await modal('Remove friend?', `<p>Remove ${esc(p.display_name)} from your friends?</p>`, [{ label: 'Cancel', v: false }, { label: 'Remove', v: true, cls: 'primary' }])) { await SB.rpc('friend_remove', { p_user: id }); afterFriendChange(); }
@@ -4597,6 +4600,28 @@ function renderWatchers() {
     const ps = await Promise.all(ids.map(id => getProfile(id)));
     modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
   };
+}
+
+// ----- owner: gift any board, checkers, dice or cube -----
+async function giftTo(p) {
+  const { data: has } = await SB.from('item_grants').select('item').eq('user_id', p.id);
+  const owned = new Set((has || []).map(x => x.item));
+  const cats = [['board', 'Boards'], ['checkers', 'Checkers'], ['dice', 'Dice'], ['cube', 'Cube']];
+  const list = cats.map(([cat, lab]) => `<h3 class="gH">${lab}</h3>` + Object.entries(SHOP[cat]).filter(([, it]) => !it.free).map(([id, it]) => {
+    const k = cat + ':' + id, got = owned.has(k);
+    return `<label class="gRow${got ? ' got' : ''}"><input type="radio" name="gift" value="${k}" ${got ? 'disabled' : ''}><span>${esc(it.name)}</span><small>${got ? 'already gifted' : ''}</small></label>`;
+  }).join('')).join('');
+  const v = await modal(`Gift to ${p.display_name}`, `<div class="gList">${list}</div><input id="giftNote" class="tin" maxlength="80" placeholder="Note (optional), e.g. Happy Hanukkah">`,
+    [{ label: 'Cancel', v: 0 }, { label: 'Send gift', v: 'send', cls: 'primary' }], () => {
+      const r = document.querySelector('input[name=gift]:checked');
+      return r ? { item: r.value, note: $('giftNote').value } : null;
+    });
+  if (v !== 'send') return;
+  const pick = modal.lastValue;
+  if (!pick) { toast('Pick something to gift'); return giftTo(p); }
+  const { data, error } = await SB.rpc('owner_gift', { p_to: p.id, p_item: pick.item, p_note: pick.note || null });
+  if (error) { toast(errMsg(error, 'Couldn\'t send the gift')); return; }
+  toast(data ? `Gift sent to ${p.display_name}` : `${p.display_name} already has that`);
 }
 
 // ---------- owner dashboard (admins only; the data comes from the admin_stats() database function) ----------
@@ -5004,7 +5029,7 @@ function renderInbox() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'd8eacf1c17f7';
+const APP_BUILD = 'ba201eb5ac5c';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
