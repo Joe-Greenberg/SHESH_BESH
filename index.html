@@ -2704,19 +2704,19 @@ function buildReview() {
     if (r.move) RV.items.push({ kind: 'move', r, ev, g: r.move.forced ? 'forced' : (r.move.grade || 'good') });
   });
   const S = h.sum || an.summary;
-  const luckTxt = l => `Dice: <b>${l > 0.4 ? 'lucky' : l < -0.4 ? 'unlucky' : 'average'}</b>`;
+  const luckTxt = p => { const d = S[p].luck - S[1 - p].luck; return `Dice: <b>${d > 0.3 ? 'better' : d < -0.3 ? 'worse' : 'about even'}</b>`; };
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
   const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
     <div class="lvl">${skill(S[p].pr)}</div>
     <div class="srow"><span>Moves</span><b>${skill(S[p].moveErr)}</b></div>
     <div class="srow"><span>Cube</span><b>${S[p].cubeN ? skill(S[p].cubeErr) : 'no decisions'}</b></div>
     <div class="serrs">${errs(S[p].counts)}</div>
-    <div class="sluck">${luckTxt(S[p].luck)}</div></div>`;
+    <div class="sluck">${luckTxt(p)}</div></div>`;
   $('revBody').innerHTML = `<div class="summary">${col(0)}${col(1)}</div>${luckCard(h, S)}
     <details class="explain"><summary>What do these mean?</summary>
       <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one. The <b>level</b> under it comes from the same measure.</p>
       <p><b>Grades</b> say how many points a decision cost on average, compared with the best choice: inaccuracy 0.03–0.06, mistake 0.06–0.12, blunder 0.12 or more. A game is usually worth 1 point times the cube, so a blunder throws away more than a tenth of a game.</p>
-      <p><b>Dice</b>: each roll is compared with the average of all 36 possible rolls in that spot. A <b>big roll</b> gained at least a fifth of a game that way; a <b>bad roll</b> lost that much. The verdict weighs how much the dice helped the winner against how many points each side gave away with mistakes.</p>
+      <p><b>Dice</b>: each roll is compared with the average of all 36 possible rolls in that spot. A <b>big roll</b> gained at least a fifth of a game that way; a <b>bad roll</b> lost that much. <b>All rolls together</b> adds up every roll, small ones included, in points; the bar compares those two totals, so it can lean the other way from the big and bad roll counts. The verdict weighs how much the dice helped the winner against how many points each side gave away with mistakes.</p>
       <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
     <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
     <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div>${h.mode === 'pp' ? '' : `<button class="b small" id="revWho">Mine</button>`}<button class="b" id="revNext">Next ›</button></div>
@@ -2733,6 +2733,7 @@ function buildReview() {
   renderReview();
 }
 // plain-language dice summary: who the dice favored, big/bad roll counts, and whether luck or play decided it
+const signedPts = x => (x >= 0 ? '+' : '−') + Math.abs(Math.round(x * 100) / 100).toFixed(2);
 const fmtPts = x => (Math.round(x * 100) / 100).toFixed(2) + ' pts';
 function luckCard(h, S) {
   const nm = h.names.map(plain), an = h.an, BIG = 0.2;
@@ -2759,7 +2760,7 @@ function luckCard(h, S) {
   }
   return `<div class="luckCard"><div class="lcHead">${head}</div>
     <div class="tug"><span style="left:${pos}%"></span></div><div class="tugLab"><span>${who(0)}</span><span>${who(1)}</span></div>
-    <div class="lcRows"><div class="lcH"><span></span><b>${who(0)}</b><b>${who(1)}</b></div><div><span>Big rolls</span><b>${big[0]}</b><b>${big[1]}</b></div><div><span>Bad rolls</span><b>${bad[0]}</b><b>${bad[1]}</b></div></div>
+    <div class="lcRows"><div class="lcH"><span></span><b>${who(0)}</b><b>${who(1)}</b></div><div><span>Big rolls</span><b>${big[0]}</b><b>${big[1]}</b></div><div><span>Bad rolls</span><b>${bad[0]}</b><b>${bad[1]}</b></div><div><span>All rolls together</span><b>${signedPts(S[0].luck)}</b><b>${signedPts(S[1].luck)}</b></div></div>
     ${verdict ? `<div class="lcVerdict">${verdict}</div>` : ''}</div>`;
 }
 function visibleItems() { return RV.items.map((it, i) => i).filter(i => (!RV.mine || RV.items[i].ev.p === 0) && (RV.filter === 'all' || ['inaccuracy', 'mistake', 'blunder'].includes(RV.items[i].g))); }
@@ -5272,7 +5273,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '9cd133f96db0';
+const APP_BUILD = 'e72911ce0f5c';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
