@@ -437,6 +437,31 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) resy
 // runs one at a time: overlapping calls used to append the same events twice, which broke the dice check and reviews
 let histChain = Promise.resolve();
 function syncOnlineHistory() { const run = histChain.then(syncOnlineHistoryNow, syncOnlineHistoryNow); histChain = run.catch(() => { }); return run; }
+// match score at the start of a game, from this player's side (reviews weigh gammons and the cube by it)
+function matchCtx(pl, me) {
+  const to = ONLINE && ONLINE.game ? ONLINE.game.match_to : 0;
+  if (!to || !pl || !pl.score) return null;
+  return { to, score: me === 1 ? [pl.score[1], pl.score[0]] : pl.score.slice(), crawford: !!pl.crawford };
+}
+// reviews of matches saved before they carried the score: fetch it once from the server
+async function backfillMatch(gameId) {
+  const games = HIST.filter(h => h.onlineGame === gameId && h.gameNo && !h.match && !h.matchChecked);
+  if (!games.length || !SB || !ME) return false;
+  try {
+    const [{ data: g }, { data: evs }] = await Promise.all([
+      SB.from('games').select('match_to').eq('id', gameId).single(),
+      SB.from('game_events').select('payload').eq('game_id', gameId).eq('type', 'gamestart')]);
+    if (!g) return false;
+    let changed = false;
+    for (const h of games) {
+      h.matchChecked = true;
+      const pl = (evs || []).map(e => e.payload).find(p => p && p.gameNo === h.gameNo);
+      if (g.match_to && pl && pl.score) { h.match = { to: g.match_to, score: h.me === 1 ? [pl.score[1], pl.score[0]] : pl.score.slice(), crawford: !!pl.crawford }; h.an = null; h.sum = null; changed = true; }
+    }
+    storeHistory();
+    return changed;
+  } catch (e) { return false; }
+}
 async function syncOnlineHistoryNow() {
   if (!ONLINE || ONLINE.spectator) return;
   const O = ONLINE;
@@ -449,16 +474,19 @@ async function syncOnlineHistoryNow() {
   const me = ONLINE.me, mp = p => (me === 1 && (p === 0 || p === 1)) ? 1 - p : p, ms = s => me === 1 ? mirS(s) : s;
   let cur = null;
   for (const e of ONLINE.events) {
-    if (e.type === 'gamestart') cur = { gameNo: e.payload.gameNo, rec: [] };
+    if (e.type === 'gamestart') cur = { gameNo: e.payload.gameNo, rec: [], match: matchCtx(e.payload, me) };
     else if (!cur) continue;
     else if (e.type === 'turn') cur.rec.push({ t: 'turn', p: mp(e.player), s0: ms(e.payload.s0), dice: e.payload.dice, cube: { v: e.payload.cube.v, o: mp(e.payload.cube.o) }, couldDouble: e.payload.couldDouble, opening: e.payload.opening, s1: ms(e.payload.s1) });
     else if (e.type === 'double' || e.type === 'take' || e.type === 'drop') cur.rec.push({ t: e.type, p: mp(e.player), s0: ms(e.payload.s0), cube: { v: e.payload.cube.v, o: mp(e.payload.cube.o) } });
     else if (e.type === 'skip') cur.rec.push({ t: 'skip', p: mp(e.player) });
     else if (e.type === 'gameover') {
       const id = 'o-' + ONLINE.game.id + '-' + cur.gameNo;
-      if (!HIST.some(h => h.id === id)) {
+      const old = HIST.find(h => h.id === id);
+      // games saved before reviews knew the match score: add it and analyze again
+      if (old && cur.match && !old.match) { old.match = cur.match; old.an = null; old.sum = null; storeHistory(); }
+      if (!old) {
         const lg = e.payload;
-        HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, variant: ONLINE.variant, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, an: null, sum: null, cube: lg.cube });
+        HIST.push({ id, v2: true, onlineGame: ONLINE.game.id, gameNo: cur.gameNo, variant: ONLINE.variant, me, date: Date.now(), mode: 'online', level: ONLINE.game.rated ? 'rated' : 'casual', names: ['You', ONLINE.opp.display_name], result: { winner: mp(lg.winner), points: lg.points, type: lg.type }, rec: cur.rec, match: cur.match, an: null, sum: null, cube: lg.cube });
         storeHistory();
       }
       G.gid = id;

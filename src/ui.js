@@ -848,7 +848,9 @@ function analyzeEntry(h, onProgress) {
     if (!await engineOK()) throw new Error('engine unavailable');
     // background reviews wait until a live online match is over, so they never compete with play
     if (!onProgress) while (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') await sleep(3000);
-    const an = await engCallBg('analyzeGame', { rec: h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
+    const ctx = h.match && !(h.rec[0] && h.rec[0].t === 'gamestart');
+    const an = await engCallBg('analyzeGame', { rec: ctx ? [{ t: 'ctx', match: h.match }, ...h.rec] : h.rec, plies: 1 }, null, f => st.listeners.forEach(l => l(f)));
+    if (ctx) an.events = an.events.slice(1);
     h.an = an; h.sum = an.summary; storeHistory();
     if (h.onlineGame && typeof shareSummary === 'function') await shareSummary(h).catch(() => { });
     if (G && G.gid === h.id) renderResult();
@@ -871,19 +873,23 @@ function matchEntry(gameId) {
   const id = 'o-' + gameId + '-match';
   let m = HIST.find(h => h.id === id);
   const n = games.reduce((a, g) => a + g.rec.length, 0);
-  if (!m || m.nGames !== games.length || m.nRec !== n) {
+  const ctxKey = games.map(g => g.match ? 1 : 0).join('');
+  if (!m || m.nGames !== games.length || m.nRec !== n || m.ctxKey !== ctxKey) {
     const rec = [];
-    for (const g of games) { rec.push({ t: 'gamestart', n: g.gameNo }); rec.push(...g.rec); }
+    for (const g of games) { rec.push({ t: 'gamestart', n: g.gameNo, match: g.match || null }); rec.push(...g.rec); }
     const last = games[games.length - 1], won = games.reduce((a, g) => { a[g.result.winner] += g.result.points; return a; }, [0, 0]);
     if (m) HIST.splice(HIST.indexOf(m), 1);
-    m = { ...last, id, gameNo: 0, nGames: games.length, nRec: n, rec, an: null, sum: null, matchScore: won,
+    m = { ...last, id, gameNo: 0, nGames: games.length, nRec: n, ctxKey, match: null, rec, an: null, sum: null, matchScore: won,
       result: { winner: won[0] >= won[1] ? 0 : 1, points: Math.max(won[0], won[1]), type: 1 } };
     HIST.push(m); storeHistory();
   }
   return id;
 }
 async function openReview(id) {
-  const h = HIST.find(x => x.id === id);
+  let h = HIST.find(x => x.id === id);
+  if (h && h.onlineGame && typeof backfillMatch === 'function' && await backfillMatch(h.onlineGame)) {
+    const nid = h.nGames ? matchEntry(h.onlineGame) : id; h = HIST.find(x => x.id === nid) || h;
+  }
   overlayOpen('review', true);
   if (!h) { $('revBody').innerHTML = `<p class="empty">No finished game to review yet.</p>`; return; }
   RV.h = h; RV.idx = 0; logEvent('review_open', { mode: h.mode });
@@ -933,6 +939,7 @@ function buildReview() {
       <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one. The <b>level</b> under it comes from the same measure.</p>
       <p><b>Grades</b> say how many points a decision cost on average, compared with the best choice: inaccuracy 0.03–0.06, mistake 0.06–0.12, blunder 0.12 or more. A game is usually worth 1 point times the cube, so a blunder throws away more than a tenth of a game.</p>
       <p><b>Dice</b>: each roll is compared with the average of all 36 possible rolls in that spot. A <b>big roll</b> gained at least a fifth of a game that way; a <b>bad roll</b> lost that much. <b>All rolls together</b> adds up every roll, small ones included, in points; the bar compares those two totals, so it can lean the other way from the big and bad roll counts. The verdict weighs how much the dice helped the winner against how many points each side gave away with mistakes.</p>
+      <p><b>In a match</b> the score changes what matters: a gammon can be worth nothing (in the Crawford game when the leader only needs one point) or everything, and there is no cube in the Crawford game. Reviews weigh every move by the match score, so errors are in the same points as a money game.</p>
       <p class="mnote">Analysis by GNU Backgammon's neural nets, looking one roll ahead.</p></details>
     <div class="revMain"><div><div id="revBoard"></div><div class="legend" id="revLegend"></div></div><div id="revDetail"></div></div>
     <div class="revNav"><button class="b" id="revPrev">‹ Prev</button><div class="seg" id="revFilter"><button data-v="all">All</button><button data-v="err">Errors</button></div>${h.mode === 'pp' ? '' : `<button class="b small" id="revWho">Mine</button>`}<button class="b" id="revNext">Next ›</button></div>

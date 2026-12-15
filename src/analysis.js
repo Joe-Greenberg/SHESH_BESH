@@ -27,10 +27,50 @@ const AN = (() => {
   }
   const ciFor = (cube, fMove) => G.ciMoney(cube.v || 1, cube.o, fMove, false);
 
-  // equity of a post-move board (b[1] = mover, not swapped) from mover's view, cubeful
+  // ---- match play ----
+  // Match winning chances from a simple model: each game is won 50/50; before the Crawford game a game is worth 1, 2, 4 or 8
+  // points about as often as in real cube play, the Crawford game has no cube (a fifth of wins are gammons), and after it the
+  // trailer doubles at once. An approximation of published match equity tables, enough to weigh gammons and the score.
+  const GAM = 0.2, SPREAD = [[1, 0.45], [2, 0.37], [4, 0.13], [8, 0.05]];
+  const PC = [1]; // PC[n]: chance that the side n points away wins against a side 1 away, after the Crawford game
+  for (let n = 1; n <= 30; n++) PC[n] = n === 1 ? 0.5 : 0.5 * (GAM * (PC[Math.max(0, n - 4)]) + (1 - GAM) * PC[Math.max(0, n - 2)]);
+  const pcx_ = n => n <= 0 ? 1 : PC[Math.min(n, 30)];
+  const CR = [0]; // CR[n]: chance the side 1 away wins the Crawford game and match against a side n away
+  for (let n = 1; n <= 30; n++) CR[n] = n === 1 ? 0.5 : 0.5 + 0.5 * (1 - GAM) * (1 - pcx_(n - 1)) + 0.5 * GAM * (1 - pcx_(n - 2));
+  const MT = {};
+  // chance that the side x away beats the side y away, before the next game starts; post: Crawford already played
+  function met(x, y, post) {
+    if (x <= 0) return 1; if (y <= 0) return 0;
+    if (x === 1 && y === 1) return 0.5;
+    if (y === 1) return post ? pcx_(x) : 1 - CR[Math.min(x, 30)];
+    if (x === 1) return post ? 1 - pcx_(y) : CR[Math.min(y, 30)];
+    const k = x + ',' + y; if (MT[k] !== undefined) return MT[k];
+    let v = 0; for (const [pts, pr] of SPREAD) v += pr * 0.5 * (met(x - pts, y) + met(x, y - pts));
+    return (MT[k] = v);
+  }
+  let MATCH = null; // {to, score:[p0,p1], crawford} while analyzing a match game; null for money play
+  const away = p => MATCH.to - MATCH.score[p];
+  const postCrawford = () => !MATCH.crawford && (away(0) === 1 || away(1) === 1);
+  // match chances for mover p if this game ends with mover winning (k>0) or losing (k<0) k*cube points
+  function after(p, k, v) {
+    const post = MATCH.crawford || postCrawford();
+    return k > 0 ? met(away(p) - k * v, away(1 - p), post) : met(away(p), away(1 - p) + k * v, post);
+  }
+  // cubeless outcome odds (mover's view) -> equivalent money-game equity, so errors stay on the usual scale
+  function emg(out, p, v) {
+    const ws = out[0] - out[1], wg = out[1] - out[2], wb = out[2], lb = out[4], lg = out[3] - out[4], ls = 1 - out[0] - out[3];
+    const W1 = after(p, 1, v), L1 = after(p, -1, v);
+    const mwc = ws * W1 + wg * after(p, 2, v) + wb * after(p, 3, v) + ls * L1 + lg * after(p, -2, v) + lb * after(p, -3, v);
+    if (W1 - L1 < 1e-6) return null;
+    return 2 * (mwc - L1) / (W1 - L1) - 1;
+  }
+
+  // equity of a post-move board (b[1] = mover, not swapped) from mover's view, cubeful (money) or by match score
   function moveEq(bAfter, p, cube, plies) {
     const r = G.evalCubeful(G.swapB(bAfter), [ciFor(cube, 1 - p)], plies, false);
-    return { eq: -r.cf[0], out: G.invert(r.out) };
+    const out = G.invert(r.out);
+    if (MATCH) { const e = emg(out, p, cube.v || 1); if (e !== null) return { eq: e, out }; }
+    return { eq: -r.cf[0], out };
   }
 
   // features for plain-language reasons (from mover's view, board after move, mover = b[1])
@@ -146,10 +186,15 @@ const AN = (() => {
       if (kind === 'cube') { a.cErr += err; a.cN++; } else { a.mErr += err; a.mN++; }
       if (a.counts[g] !== undefined) a.counts[g]++;
     };
+    MATCH = null;
     rec.forEach((ev, i) => {
       const r = { i, t: ev.t, p: ev.p };
+      if (ev.t === 'gamestart' || ev.t === 'ctx') { MATCH = ev.match && ev.match.to > 0 ? ev.match : null; out.push(r); return; }
+      // in a match the cube is out of play in the Crawford game, after it (the trailer doubles at once), and once a
+      // win at the current cube already takes the doubler to the end of the match
+      const cubeLive = p => !MATCH || (!MATCH.crawford && !postCrawford() && (ev.cube.v || 1) < away(p));
       if (ev.t === 'turn') {
-        if (ev.couldDouble) {
+        if (ev.couldDouble && cubeLive(ev.p)) {
           const ca = cubeAction(ev.s0, ev.p, ev.cube, plies);
           const err = Math.max(0, ca.best - ca.ND);
           const close = err > 0 || Math.abs(Math.min(ca.DT, ca.DP) - ca.ND) < 0.15; // only count relevant cube decisions
@@ -162,7 +207,7 @@ const AN = (() => {
         const ma = analyzeMove(ev.s0, ev.p, ev.dice[0], ev.dice[1], ev.cube, ev.s1, plies);
         r.move = ma;
         if (!ma.forced && ma.played) add(ev.p, ma.err, 'move', ma.grade);
-      } else if (ev.t === 'double') {
+      } else if (ev.t === 'double' && cubeLive(ev.p)) {
         const ca = cubeAction(ev.s0, ev.p, ev.cube, plies);
         const err = Math.max(0, ca.best - Math.min(ca.DT, ca.DP));
         r.cube = Object.assign(ca, { action: 'double', err, grade: grade(err, err < 0.001) });
@@ -170,7 +215,24 @@ const AN = (() => {
       } else if (ev.t === 'take' || ev.t === 'drop') {
         const d = 1 - ev.p; // doubler
         const ca = cubeAction(ev.s0, d, ev.cube, plies);
-        const takeEq = -ca.DT, dropEq = -ca.DP, bestT = Math.max(takeEq, dropEq);
+        let takeEq = -ca.DT, dropEq = -ca.DP;
+        // by match score when the taker can't use the cube afterwards (a win at the doubled cube ends the match for them);
+        // otherwise owning the cube matters and the money analysis is the better guide
+        if (MATCH && 2 * (ev.cube.v || 1) >= away(ev.p)) { // dropping gives up the current cube, taking plays on for twice as much
+          const v = ev.cube.v || 1;
+          const rd = G.evalCubeful(tan(ev.s0, d), [G.ciMoney(1, -1, d, false)], plies, false), od = rd.out;
+          const tk = [1 - od[0], od[3], od[4], od[1], od[2]]; // taker's view: win, winG, winBG, loseG, loseBG
+          const W1 = after(ev.p, 1, v), L1 = after(ev.p, -1, v);
+          if (W1 - L1 > 1e-6) {
+            // put both on the taker's scale at the current cube
+            const ws = tk[0] - tk[1], wg = tk[1] - tk[2], wb = tk[2], lb = tk[4], lg = tk[3] - tk[4], ls = 1 - tk[0] - tk[3];
+            const mT = ws * after(ev.p, 2, v) + wg * after(ev.p, 4, v) + wb * after(ev.p, 6, v) + ls * after(ev.p, -2, v) + lg * after(ev.p, -4, v) + lb * after(ev.p, -6, v);
+            takeEq = 2 * (mT - L1) / (W1 - L1) - 1; dropEq = -1;
+            ca.shouldTake = takeEq > dropEq; ca.verdict = ca.shouldDouble ? (ca.shouldTake ? 'Double, take' : 'Double, pass') : ca.verdict;
+            ca.matchTake = true;
+          }
+        }
+        const bestT = Math.max(takeEq, dropEq);
         const err = Math.max(0, bestT - (ev.t === 'take' ? takeEq : dropEq));
         r.cube = Object.assign(ca, { action: ev.t, err, grade: grade(err, err < 0.001) });
         add(ev.p, err, 'cube', r.cube.grade);
@@ -178,6 +240,7 @@ const AN = (() => {
       out.push(r);
       if (progress) progress((i + 1) / rec.length);
     });
+    MATCH = null;
     const summary = acc.map(a => {
       const pr = a.n ? 500 * a.err / a.n : 0;
       return { pr, accuracy: Math.round(1500 / (pr + 15)), decisions: a.n, moveErr: a.mN ? 500 * a.mErr / a.mN : 0, cubeErr: a.cN ? 500 * a.cErr / a.cN : 0, cubeN: a.cN, luck: a.luck, counts: a.counts, totalErr: a.err };
@@ -213,6 +276,7 @@ const AN = (() => {
   }
   function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
-  return { analyzeMove, cubeAction, luck, analyzeGame, aiMove, aiDouble, aiTake, tan, grade };
+  const _met = met;
+  return { _met, analyzeMove, cubeAction, luck, analyzeGame, aiMove, aiDouble, aiTake, tan, grade };
 })();
 if (typeof module !== 'undefined') module.exports = AN;
