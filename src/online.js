@@ -15,6 +15,7 @@ async function initOnline() {
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
   if (inv || add || gameParam) history.replaceState(null, '', location.pathname + location.hash);
   NET.openGame = gameParam;
+  if (gameParam) try { sessionStorage.setItem('bg-open-game', gameParam); } catch (e) { }
   const { data } = await SB.auth.getSession();
   SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') { setTimeout(openNewPassword, 0); return; } if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
   let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
@@ -113,7 +114,9 @@ async function afterSignIn(user) {
   await startNet();
   render();
   showScreen(CUR);
-  if (NET.openGame) { const g = NET.openGame; NET.openGame = null; openOnlineGame(g); }
+  NET.openGame = null;
+  if (typeof checkTapped === 'function') checkTapped();
+  if (typeof openPendingGame === 'function') openPendingGame();
   else maybeShowGuide();
 }
 

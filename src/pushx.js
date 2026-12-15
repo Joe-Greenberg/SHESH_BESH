@@ -63,11 +63,32 @@ function notifyPush(type, data, toUser) {
   } catch (e) { }
 }
 
-// open a game from a notification tap (?game=ID or a message from the service worker)
+// open a game from a notification tap (?game=ID, a message from the service worker, or the note it leaves in the cache)
 function openFromUrl(u) {
-  try { const g = new URL(u, location.href).searchParams.get('game'); if (g && ME && MYPROF) openOnlineGame(g); else if (/#lobby/.test(u)) go('lobby'); } catch (e) { }
+  try {
+    const g = new URL(u, location.href).searchParams.get('game');
+    if (g) { try { sessionStorage.setItem('bg-open-game', g); } catch (e) { } openPendingGame(); }
+    else if (/#lobby/.test(u)) go('lobby');
+  } catch (e) { }
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') openFromUrl(e.data.url); });
+function openPendingGame() {
+  let g = null; try { g = sessionStorage.getItem('bg-open-game'); } catch (e) { }
+  if (!g || !ME || !MYPROF || !SB) return;
+  try { sessionStorage.removeItem('bg-open-game'); } catch (e) { }
+  if (ONLINE && ONLINE.game.id === g && CUR === 'game') return;
+  openOnlineGame(g);
+}
+async function checkTapped() {
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open('shesh-open'), r = await c.match('/__open');
+    if (!r) return;
+    const n = await r.json(); await c.delete('/__open');
+    if (Date.now() - n.at < 120000) openFromUrl(n.url);
+  } catch (e) { }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') { caches.open('shesh-open').then(c => c.delete('/__open')).catch(() => { }); openFromUrl(e.data.url); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTapped(); });
 
 // ----- the guide -----
 const GKEY = 'bg-guide-off';

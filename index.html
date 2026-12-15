@@ -3638,6 +3638,7 @@ async function initOnline() {
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
   if (inv || add || gameParam) history.replaceState(null, '', location.pathname + location.hash);
   NET.openGame = gameParam;
+  if (gameParam) try { sessionStorage.setItem('bg-open-game', gameParam); } catch (e) { }
   const { data } = await SB.auth.getSession();
   SB.auth.onAuthStateChange((ev, session) => { if (ev === 'PASSWORD_RECOVERY') { setTimeout(openNewPassword, 0); return; } if (ev === 'SIGNED_OUT') { ME = null; MYPROF = null; teardownNet(); showScreen(CUR); } });
   let offline = false; try { offline = !!localStorage.getItem('bg-offline'); } catch (e) { }
@@ -3736,7 +3737,9 @@ async function afterSignIn(user) {
   await startNet();
   render();
   showScreen(CUR);
-  if (NET.openGame) { const g = NET.openGame; NET.openGame = null; openOnlineGame(g); }
+  NET.openGame = null;
+  if (typeof checkTapped === 'function') checkTapped();
+  if (typeof openPendingGame === 'function') openPendingGame();
   else maybeShowGuide();
 }
 
@@ -4997,11 +5000,32 @@ function notifyPush(type, data, toUser) {
   } catch (e) { }
 }
 
-// open a game from a notification tap (?game=ID or a message from the service worker)
+// open a game from a notification tap (?game=ID, a message from the service worker, or the note it leaves in the cache)
 function openFromUrl(u) {
-  try { const g = new URL(u, location.href).searchParams.get('game'); if (g && ME && MYPROF) openOnlineGame(g); else if (/#lobby/.test(u)) go('lobby'); } catch (e) { }
+  try {
+    const g = new URL(u, location.href).searchParams.get('game');
+    if (g) { try { sessionStorage.setItem('bg-open-game', g); } catch (e) { } openPendingGame(); }
+    else if (/#lobby/.test(u)) go('lobby');
+  } catch (e) { }
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') openFromUrl(e.data.url); });
+function openPendingGame() {
+  let g = null; try { g = sessionStorage.getItem('bg-open-game'); } catch (e) { }
+  if (!g || !ME || !MYPROF || !SB) return;
+  try { sessionStorage.removeItem('bg-open-game'); } catch (e) { }
+  if (ONLINE && ONLINE.game.id === g && CUR === 'game') return;
+  openOnlineGame(g);
+}
+async function checkTapped() {
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open('shesh-open'), r = await c.match('/__open');
+    if (!r) return;
+    const n = await r.json(); await c.delete('/__open');
+    if (Date.now() - n.at < 120000) openFromUrl(n.url);
+  } catch (e) { }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') { caches.open('shesh-open').then(c => c.delete('/__open')).catch(() => { }); openFromUrl(e.data.url); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTapped(); });
 
 // ----- the guide -----
 const GKEY = 'bg-guide-off';
@@ -5242,7 +5266,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '9830fe92aace';
+const APP_BUILD = '1c7e1c2f385a';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
