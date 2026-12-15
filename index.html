@@ -3905,11 +3905,12 @@ async function liveMatchGuard() {
   const now = Date.now();
   const live = (NET.myGames || []).find(g => now - new Date(g.updated_at) < 15 * 60000 && !(ONLINE && ONLINE.game.id === g.id && ONLINE.game.status !== 'active'));
   if (!live) return true;
-  const opp = NET.profiles[live.white === ME.id ? live.black : live.white];
-  const v = await modal('You\'re in a match', `<p>You have a live match with ${esc(opp ? opp.display_name : 'someone')}. Finish it, or ask to cancel it from the game menu, before starting another.</p>`,
-    [{ label: 'Close', v: 0 }, { label: 'Go to match', v: 'go', cls: 'primary' }]);
-  if (v === 'go') openOnlineGame(live.id);
-  return false;
+  const opp = NET.profiles[live.white === ME.id ? live.black : live.white], st = live.state || {};
+  const mine = st.turn === (live.white === ME.id ? 0 : 1) && st.phase !== 'offer';
+  const v = await modal('You have a match going', `<p>Your match with ${esc(opp ? opp.display_name : 'someone')} is still open${mine ? ' and it\'s your turn' : `, waiting on ${esc(opp ? opp.display_name : 'them')}`}. You can start another one too; both stay open.</p>`,
+    [{ label: 'Go to match', v: 'go' }, { label: 'Start another', v: 'new', cls: 'primary' }]);
+  if (v === 'go') { openOnlineGame(live.id); return false; }
+  return v === 'new';
 }
 async function acceptChallenge(id) {
   await loadGames();
@@ -5241,7 +5242,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '16caea2839b6';
+const APP_BUILD = '9830fe92aace';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
