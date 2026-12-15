@@ -420,7 +420,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="sheetW" id="chatWrap"><div class="sheetC chatC"><div class="chatHead"><b>Chat</b><button class="iconBtn" data-close="chatWrap" aria-label="Close chat">✕</button></div>
   <div id="chatList"></div><div class="chatQuick" id="chatQuick"></div>
   <div class="chatIn" id="chatIn"><input id="chatInput" class="tin" maxlength="200" placeholder="Message" autocomplete="off"><button class="b primary small" id="chatSend">Send</button></div>
-  <p class="mnote center" id="chatNote" hidden>You're watching. Only the players can chat.</p></div></div>
+  <p class="mnote center" id="chatNote" hidden>Watching: both players and other watchers see what you write.</p></div></div>
 <div class="overlay screen" id="shop"><div class="ovBody" id="shopBody"></div></div>
 <div class="overlay auth" id="authWrap"><div class="authInner"><div class="authLogo" id="authLogo"></div><h1>Shesh Besh</h1><p class="authTag">Backgammon with your friends</p><div class="card" id="authBody"></div><button class="rLink" id="authOffline">Play offline without an account</button></div></div>
 <div class="sheetW" id="menuWrap"><div class="sheetC"><h2>Menu</h2><div id="menuBody"></div></div></div>
@@ -3376,7 +3376,7 @@ function renderResult() {
   if (!G || G.phase !== 'over' || G.resultHidden) { el.classList.remove('open'); return; }
   if (ONLINE && G.result && G.result.match) { renderOnlineResult(el); return; }
   const r = G.result, nm = names(), h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
-  const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped the cube` : ['', 'Single game', 'Gammon', 'Backgammon'][r.type] + (G.cube > 1 ? ` · cube ${G.cube}` : '');
+  const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped the cube` : r.type === 'resign' ? `${nm[1 - r.winner]} resigned` : (['', 'Single game', 'Gammon', 'Backgammon'][r.type] || 'Game over') + (G.cube > 1 ? ` · cube ${G.cube}` : '');
   const youWon = settings.mode === 'ai' && r.winner === 0;
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(r.winner), 64)}</div>
     <div class="rTitle">${settings.mode === 'ai' ? (youWon ? 'You win!' : 'Computer wins') : esc(nm[r.winner]) + ' wins!'}</div>
@@ -3966,7 +3966,7 @@ async function openOnlineGame(gameId, game, spectator) {
   if (!game) { const r = await SB.from('games').select('*').eq('id', gameId).single(); game = r.data; }
   if (!game) { toast('Couldn\'t load the game'); return; }
   const isPlayer = game.white === ME.id || game.black === ME.id;
-  spectator = !!spectator || !isPlayer;
+  spectator = !isPlayer; // your own match always opens as a player, whichever button led here
   const me = spectator ? 0 : game.white === ME.id ? 0 : 1;
   const W = await getProfile(game.white), B = await getProfile(game.black);
   const opp = spectator ? B : me === 0 ? B : W;
@@ -3975,8 +3975,9 @@ async function openOnlineGame(gameId, game, spectator) {
   settings.mode = 'online';
   if (NET.gameSub) SB.removeChannel(NET.gameSub);
   ONLINE = { game, me, opp, white: W, spectator, variant: game.variant || 'standard', version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
-  const look = pickLook(W, B); LOOK = look.look; applyTheme();
   G = { s: newState(), variant: game.variant || 'standard', N: (VARIANTS[game.variant || 'standard'] || VARIANTS.standard).n, phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
+  G.resultHidden = false; $('result').classList.remove('open');
+  const look = pickLook(W, B); LOOK = look.look; applyTheme();
   applyServer(game, false);
   overlayOpen('review', false); go('game');
   NET.gameSub = SB.channel('g-' + game.id)
@@ -4713,32 +4714,36 @@ function chatIncoming(m) {
   ONLINE.chat.push(m); renderChat();
   if (m.user_id !== ME.id && !$('chatWrap').classList.contains('open')) {
     ONLINE.unread++; chatBadge();
+    const show = p => { bubble(`${p ? p.display_name : 'Someone'}${watcherTag(m.user_id)}: ${m.body}`); renderChat(); };
     const p = NET.profiles[m.user_id];
-    bubble(`${p ? p.display_name : 'Opponent'}: ${m.body}`);
+    if (p) show(p); else getProfile(m.user_id).then(show, () => show(null));
     buzz(20);
   }
 }
+function watcherTag(uid) { return ONLINE && uid !== ONLINE.game.white && uid !== ONLINE.game.black ? ' (watching)' : ''; }
 function chatBadge() { const b = $('chatBadge'); if (!b) return; b.textContent = ONLINE && ONLINE.unread ? ONLINE.unread : ''; b.hidden = !(ONLINE && ONLINE.unread); }
 function bubble(t) { const b = $('chatBubble'); b.textContent = t; b.classList.add('show'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 4000); }
 function renderChat() {
   const L = $('chatList'); if (!L || !ONLINE) return;
-  L.innerHTML = ONLINE.chat.length ? ONLINE.chat.map(m => { const mine = m.user_id === ME.id, p = NET.profiles[m.user_id]; return `<div class="msg${mine ? ' me' : ''}">${mine ? '' : `<small>${esc(p ? p.display_name : '')}</small>`}${esc(m.body)}</div>`; }).join('') : '<p class="mnote center">Say hi.</p>';
+  L.innerHTML = ONLINE.chat.length ? ONLINE.chat.map(m => { const mine = m.user_id === ME.id, p = NET.profiles[m.user_id]; return `<div class="msg${mine ? ' me' : ''}">${mine ? '' : `<small>${esc((p ? p.display_name : '') + watcherTag(m.user_id))}</small>`}${esc(m.body)}</div>`; }).join('') : '<p class="mnote center">Say hi.</p>';
   L.scrollTop = L.scrollHeight;
 }
 function openChat() {
   if (!ONLINE) return;
-  const spec = ONLINE.spectator;
-  $('chatQuick').innerHTML = spec ? '' : QUICK.map(q => `<button class="b small" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-  $('chatIn').hidden = spec; $('chatNote').hidden = !spec;
+  const spec = ONLINE.spectator, quick = spec ? ['Nice roll', 'Wow', 'Good game', '🔥', '😂'] : QUICK;
+  $('chatQuick').innerHTML = quick.map(q => `<button class="b small" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  $('chatIn').hidden = false; $('chatNote').hidden = !spec;
+  $('chatNote').textContent = 'Watching: both players and other watchers see what you write.';
   ONLINE.unread = 0; chatBadge(); renderChat();
   $('chatWrap').classList.add('open');
 }
 async function sendChat(text) {
   text = (text || '').trim().slice(0, 200);
-  if (!text || !ONLINE || ONLINE.spectator) return;
+  if (!text || !ONLINE) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
-  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
+  logEvent(ONLINE.spectator ? 'chat_watch' : 'chat_sent');
+  if (!ONLINE.spectator) notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
   chatIncoming(data);
 }
 function bindChat() {
@@ -4752,12 +4757,13 @@ function bindChat() {
 function watchersOf(gameId) { return Object.keys(NET.presMeta || {}).filter(id => NET.presMeta[id].watching === gameId && id !== (ME && ME.id)); }
 function renderWatchers() {
   const el = $('watchChip'); if (!el) return;
-  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [];
-  el.hidden = !ids.length;
-  if (!ids.length) return;
-  el.innerHTML = `${icon('eye', 14)}<span>${ids.length} watching</span>`;
+  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [], meToo = !!(ONLINE && ONLINE.spectator);
+  const n = ids.length + (meToo ? 1 : 0);
+  el.hidden = !n;
+  if (!n) return;
+  el.innerHTML = `${icon('eye', 14)}<span>${meToo ? (ids.length ? `You + ${ids.length} watching` : 'Only you watching') : `${n} watching`}</span>`;
   el.onclick = async () => {
-    const ps = await Promise.all(ids.map(id => getProfile(id)));
+    const ps = [...(meToo ? [MYPROF] : []), ...await Promise.all(ids.map(id => getProfile(id)))];
     modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
   };
 }
@@ -5266,7 +5272,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '1c7e1c2f385a';
+const APP_BUILD = '9cd133f96db0';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;

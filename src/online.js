@@ -343,7 +343,7 @@ async function openOnlineGame(gameId, game, spectator) {
   if (!game) { const r = await SB.from('games').select('*').eq('id', gameId).single(); game = r.data; }
   if (!game) { toast('Couldn\'t load the game'); return; }
   const isPlayer = game.white === ME.id || game.black === ME.id;
-  spectator = !!spectator || !isPlayer;
+  spectator = !isPlayer; // your own match always opens as a player, whichever button led here
   const me = spectator ? 0 : game.white === ME.id ? 0 : 1;
   const W = await getProfile(game.white), B = await getProfile(game.black);
   const opp = spectator ? B : me === 0 ? B : W;
@@ -352,8 +352,9 @@ async function openOnlineGame(gameId, game, spectator) {
   settings.mode = 'online';
   if (NET.gameSub) SB.removeChannel(NET.gameSub);
   ONLINE = { game, me, opp, white: W, spectator, variant: game.variant || 'standard', version: game.version, busy: false, seenGameNo: 0, evSeq: 0, histDone: {} };
-  const look = pickLook(W, B); LOOK = look.look; applyTheme();
   G = { s: newState(), variant: game.variant || 'standard', N: (VARIANTS[game.variant || 'standard'] || VARIANTS.standard).n, phase: 'preroll', turn: 0, dice: null, diceCols: null, turnStart: null, remaining: [], required: 0, played: [], undo: [], cube: 1, cubeOwner: -1, offerFrom: null, result: null, sel: null, dests: null, msg: '', rec: [], gid: 'o-' + game.id, opening: false, couldDouble: false };
+  G.resultHidden = false; $('result').classList.remove('open');
+  const look = pickLook(W, B); LOOK = look.look; applyTheme();
   applyServer(game, false);
   overlayOpen('review', false); go('game');
   NET.gameSub = SB.channel('g-' + game.id)

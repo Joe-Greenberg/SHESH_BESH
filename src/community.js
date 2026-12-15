@@ -419,32 +419,36 @@ function chatIncoming(m) {
   ONLINE.chat.push(m); renderChat();
   if (m.user_id !== ME.id && !$('chatWrap').classList.contains('open')) {
     ONLINE.unread++; chatBadge();
+    const show = p => { bubble(`${p ? p.display_name : 'Someone'}${watcherTag(m.user_id)}: ${m.body}`); renderChat(); };
     const p = NET.profiles[m.user_id];
-    bubble(`${p ? p.display_name : 'Opponent'}: ${m.body}`);
+    if (p) show(p); else getProfile(m.user_id).then(show, () => show(null));
     buzz(20);
   }
 }
+function watcherTag(uid) { return ONLINE && uid !== ONLINE.game.white && uid !== ONLINE.game.black ? ' (watching)' : ''; }
 function chatBadge() { const b = $('chatBadge'); if (!b) return; b.textContent = ONLINE && ONLINE.unread ? ONLINE.unread : ''; b.hidden = !(ONLINE && ONLINE.unread); }
 function bubble(t) { const b = $('chatBubble'); b.textContent = t; b.classList.add('show'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 4000); }
 function renderChat() {
   const L = $('chatList'); if (!L || !ONLINE) return;
-  L.innerHTML = ONLINE.chat.length ? ONLINE.chat.map(m => { const mine = m.user_id === ME.id, p = NET.profiles[m.user_id]; return `<div class="msg${mine ? ' me' : ''}">${mine ? '' : `<small>${esc(p ? p.display_name : '')}</small>`}${esc(m.body)}</div>`; }).join('') : '<p class="mnote center">Say hi.</p>';
+  L.innerHTML = ONLINE.chat.length ? ONLINE.chat.map(m => { const mine = m.user_id === ME.id, p = NET.profiles[m.user_id]; return `<div class="msg${mine ? ' me' : ''}">${mine ? '' : `<small>${esc((p ? p.display_name : '') + watcherTag(m.user_id))}</small>`}${esc(m.body)}</div>`; }).join('') : '<p class="mnote center">Say hi.</p>';
   L.scrollTop = L.scrollHeight;
 }
 function openChat() {
   if (!ONLINE) return;
-  const spec = ONLINE.spectator;
-  $('chatQuick').innerHTML = spec ? '' : QUICK.map(q => `<button class="b small" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-  $('chatIn').hidden = spec; $('chatNote').hidden = !spec;
+  const spec = ONLINE.spectator, quick = spec ? ['Nice roll', 'Wow', 'Good game', '🔥', '😂'] : QUICK;
+  $('chatQuick').innerHTML = quick.map(q => `<button class="b small" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  $('chatIn').hidden = false; $('chatNote').hidden = !spec;
+  $('chatNote').textContent = 'Watching: both players and other watchers see what you write.';
   ONLINE.unread = 0; chatBadge(); renderChat();
   $('chatWrap').classList.add('open');
 }
 async function sendChat(text) {
   text = (text || '').trim().slice(0, 200);
-  if (!text || !ONLINE || ONLINE.spectator) return;
+  if (!text || !ONLINE) return;
   const { data, error } = await SB.from('game_messages').insert({ game_id: ONLINE.game.id, user_id: ME.id, body: text }).select().single();
   if (error) { toast(errMsg(error, 'Message not sent')); return; }
-  logEvent('chat_sent'); notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
+  logEvent(ONLINE.spectator ? 'chat_watch' : 'chat_sent');
+  if (!ONLINE.spectator) notifyPush('chat', { message_id: data.id }, ONLINE.game.white === ME.id ? ONLINE.game.black : ONLINE.game.white);
   chatIncoming(data);
 }
 function bindChat() {
@@ -458,12 +462,13 @@ function bindChat() {
 function watchersOf(gameId) { return Object.keys(NET.presMeta || {}).filter(id => NET.presMeta[id].watching === gameId && id !== (ME && ME.id)); }
 function renderWatchers() {
   const el = $('watchChip'); if (!el) return;
-  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [];
-  el.hidden = !ids.length;
-  if (!ids.length) return;
-  el.innerHTML = `${icon('eye', 14)}<span>${ids.length} watching</span>`;
+  const ids = ONLINE ? watchersOf(ONLINE.game.id) : [], meToo = !!(ONLINE && ONLINE.spectator);
+  const n = ids.length + (meToo ? 1 : 0);
+  el.hidden = !n;
+  if (!n) return;
+  el.innerHTML = `${icon('eye', 14)}<span>${meToo ? (ids.length ? `You + ${ids.length} watching` : 'Only you watching') : `${n} watching`}</span>`;
   el.onclick = async () => {
-    const ps = await Promise.all(ids.map(id => getProfile(id)));
+    const ps = [...(meToo ? [MYPROF] : []), ...await Promise.all(ids.map(id => getProfile(id)))];
     modal('Watching this match', `<div class="card flush">${ps.filter(Boolean).map(p => `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 36)}</span><span class="fname"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span></div>`).join('')}</div>`, [{ label: 'Close', v: 0 }]);
   };
 }

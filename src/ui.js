@@ -1592,7 +1592,7 @@ function renderResult() {
   if (!G || G.phase !== 'over' || G.resultHidden) { el.classList.remove('open'); return; }
   if (ONLINE && G.result && G.result.match) { renderOnlineResult(el); return; }
   const r = G.result, nm = names(), h = HIST.find(x => x.id === G.gid), sm = h && (h.sum || (h.an && h.an.summary));
-  const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped the cube` : ['', 'Single game', 'Gammon', 'Backgammon'][r.type] + (G.cube > 1 ? ` · cube ${G.cube}` : '');
+  const how = r.type === 'drop' ? `${nm[1 - r.winner]} dropped the cube` : r.type === 'resign' ? `${nm[1 - r.winner]} resigned` : (['', 'Single game', 'Gammon', 'Backgammon'][r.type] || 'Game over') + (G.cube > 1 ? ` · cube ${G.cube}` : '');
   const youWon = settings.mode === 'ai' && r.winner === 0;
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(r.winner), 64)}</div>
     <div class="rTitle">${settings.mode === 'ai' ? (youWon ? 'You win!' : 'Computer wins') : esc(nm[r.winner]) + ' wins!'}</div>
