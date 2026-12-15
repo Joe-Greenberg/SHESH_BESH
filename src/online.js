@@ -167,7 +167,7 @@ async function startNet() {
     NET.reqPoll = setInterval(() => { if (!document.hidden) { loadRequests(); if (++NET.reqTick % 2 === 0) loadFriends().then(() => refreshFriendsUI()).catch(() => { }); } }, 30000); NET.reqTick = 0;
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadRequests(); if (typeof loadGames === 'function') loadGames().catch(() => { }); } });
   }
-  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { }); setTimeout(() => { if (typeof fairIntro === "function") fairIntro(); }, 2500);
 }
 function teardownNet() {
   stopCommunity();

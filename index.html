@@ -228,7 +228,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 .b.primary:active{filter:brightness(.95)}
 .b.primary,.b.big{font-weight:700;font-size:17px}
 .card,.modeCard,.contCard,.scol,.tile,.sitem,#revDetail,.fig{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);box-shadow:0 12px 30px -18px rgba(0,0,0,.8)}
-.screen{z-index:6}#review{z-index:8}.auth{z-index:10}
+.screen{z-index:6}#review{z-index:8}#glog{z-index:9}.auth{z-index:10}
 .screen{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%)}
 .screen .ovBody{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px);max-width:560px;display:flex;flex-direction:column;gap:14px}
 .screen .ovBody>*{flex-shrink:0}
@@ -396,6 +396,19 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 .chatQuick{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chatQuick .b{flex:none}
 .chatIn{display:flex;gap:8px;align-items:center}.chatIn .tin{margin:0;flex:1}.chatIn .b{height:50px;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.glHead{font-size:16px}
+.glBadge{border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4}
+.glBadge.ok{background:rgba(80,190,120,.14);color:#8fe0a8}.glBadge.bad{background:rgba(230,90,90,.15);color:#ff9a9a}.glBadge.wait{background:rgba(255,255,255,.06);color:var(--mut)}
+.glKV{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:12px;color:var(--mut)}
+.glKV span{grid-column:1/-1}.glKV code{font-size:11px;word-break:break-all;color:var(--ink);background:rgba(255,255,255,.05);padding:5px 7px;border-radius:7px}
+.glHow p{font-size:14px;line-height:1.45;margin:8px 0}.glHow summary{cursor:pointer;color:var(--gold);font-weight:600}
+.glList{display:flex;flex-direction:column}
+.glRow{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.glSeq{color:var(--mut);font-size:11px;min-width:24px;padding-top:2px}.glTxt{flex:1}.glTxt small{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+.glTxt small a{color:var(--gold);cursor:pointer}.glTxt i.ok{color:#8fe0a8;font-style:normal;margin-left:6px}.glTxt i.bad{color:#ff8a8a;font-style:normal;margin-left:6px}
+.glMath:not(:empty){margin-top:6px;padding:8px;border-radius:10px;background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:6px}
+#fairMark{display:block;margin:2px auto 0;background:none;border:0;color:var(--muted);font-size:11px;letter-spacing:.3px;opacity:.7;padding:6px 10px}#fairMark[hidden]{display:none}
+.glLink{color:var(--gold);cursor:pointer}
 </style>
 </head>
 <body>
@@ -410,6 +423,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
   <main><button class="watchChip" id="watchChip" hidden></button><div class="dicebox" id="dicebox" aria-live="polite" aria-label="Dice: tap to swap which die moves first"><div class="dice" id="dice"></div><div class="dots" id="dots"></div></div><svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Backgammon board"></svg><div id="toast"></div><div id="result"></div></main>
   <div class="statusRow"><button class="icon chatBtn" id="chatBtn" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18.5 3.5 21l.6-4A8 8 0 1 1 7.5 19.5Z"/></svg><i id="chatBadge" hidden></i></button><div id="status"></div><div id="chatBubble"></div></div>
   <div id="controls"></div>
+  <button id="fairMark" hidden>Fair game™</button>
 </div>
 <div class="overlay screen" id="home"><div class="ovBody" id="homeBody"></div></div>
 <div class="overlay screen" id="lobby"><div class="ovBody" id="lobbyBody"></div></div>
@@ -428,6 +442,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="sheetW" id="profileWrap"><div class="sheetC"><h2 id="pTitle">Your profile</h2><div id="pBody"></div><div class="sheetBtns" id="pBtns"></div></div></div>
 <div id="modalWrap"><div id="modal"><h2 id="mTitle"></h2><div id="mBody"></div><div class="sheetBtns" id="mBtns"></div></div></div>
 <div class="overlay" id="review"><div class="ovHead"><h2>Game review</h2><button class="icon" data-close="review" aria-label="Close review">&#10005;</button></div><div class="ovBody" id="revBody"></div></div>
+<div class="overlay" id="glog"><div class="ovHead"><h2>Fair game™</h2><button class="icon" data-close="glog" aria-label="Close log">&#10005;</button></div><div class="ovBody" id="glogBody"></div></div>
 <div class="overlay screen" id="stats"><div class="ovBody" id="statsBody"></div></div>
 <script type="text/plain" id="workerSrc">
 // JavaScript port of the GNU Backgammon evaluator (neural nets, one-sided bearoff database,
@@ -2155,6 +2170,7 @@ function renderControls() {
   if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${G.variant && G.variant !== 'standard' ? VARIANTS[G.variant].name + ' · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
   $('status').innerHTML = st;
   $('controls').innerHTML = h;
+  const fm = $('fairMark'); if (fm) fm.hidden = !ONLINE;
 }
 
 function render() {
@@ -3417,9 +3433,9 @@ function renderOnlineResult(el) {
     el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div><div class="rTitle">${esc(nm[w])} wins</div>
       <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}</div>
       <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button></div>`;
+      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button></div>`;
     el.classList.add('open');
-    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
+    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
     return;
   }
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
@@ -3427,7 +3443,7 @@ function renderOnlineResult(el) {
     <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}${L.lastGame && L.lastGame.type === 'resign' ? ' · resigned' : ''}</div>
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
     <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
-    <div class="rAcc">${v ? (v.ok ? `Dice verified ✓ (${v.rolls} rolls checked against the revealed seed)` : 'Dice check failed: tell Joe') : ''}</div>
+    <div class="rAcc">${v ? `<a class="glLink" data-r="log">${v.ok ? `Fair game™ ✓ ${v.rolls} rolls verified` : 'Dice check failed: tell Joe'}</a>` : ''}</div>
     <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
@@ -3436,6 +3452,7 @@ function renderOnlineResult(el) {
   el.onclick = e => {
     const a = e.target.closest('[data-r]'); if (!a) return;
     const k = a.dataset.r;
+    if (k === 'log') return openGameLog(ONLINE.game.id);
     if (k === 'review') openReview(matchEntry(ONLINE.game.id) || G.gid);
     if (k === 'again') onlineRematch();
     if (k === 'home') { leaveOnline(); go('lobby'); }
@@ -3862,7 +3879,7 @@ async function startNet() {
     NET.reqPoll = setInterval(() => { if (!document.hidden) { loadRequests(); if (++NET.reqTick % 2 === 0) loadFriends().then(() => refreshFriendsUI()).catch(() => { }); } }, 30000); NET.reqTick = 0;
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadRequests(); if (typeof loadGames === 'function') loadGames().catch(() => { }); } });
   }
-  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { });
+  startCommunity(); loadGames(); repairOnlineHistory().catch(() => { }); loadMyUnlocks().catch(() => { }); startInbox().catch(() => { }); setTimeout(() => { if (typeof fairIntro === "function") fairIntro(); }, 2500);
 }
 function teardownNet() {
   stopCommunity();
@@ -4473,12 +4490,12 @@ async function seatAlert(s) {
   const p = await getProfile(s.user_id); if (!p) return;
   banner(`${avatarSVG(p.avatar, 28)}<span><b>${esc(p.display_name)}</b> wants a ${s.match_to ? s.match_to + '-point match' : 'game'}</span>`, 'Play', () => takeSeat(s.id));
 }
-function banner(html, label, fn) {
+function banner(html, label, fn, ms) {
   let b = $('banner');
   if (!b) { b = document.createElement('div'); b.id = 'banner'; document.body.appendChild(b); }
   b.innerHTML = `<div class="bnText">${html}</div><button class="b small primary" id="bnGo">${label}</button><button class="bnX" id="bnX" aria-label="Dismiss">✕</button>`;
   b.classList.add('show');
-  clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 12000);
+  clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), ms || 12000);
   $('bnGo').onclick = () => { b.classList.remove('show'); fn(); };
   $('bnX').onclick = () => b.classList.remove('show');
 }
@@ -5324,6 +5341,138 @@ async function openDon() {
   if (v === 'next') openDon(); else if (CUR === 'home') renderHome();
 }
 
+// ---------- game log & dice proof (read only) ----------
+// Anyone who can see a match (its players and watchers) can open its full move log and check every roll: on the phone,
+// and with any outside SHA-256 / HMAC-SHA256 calculator, so nobody has to take the app's word for it.
+const GLOG = { game: null, events: [], names: ['', ''], rolls: [] };
+async function hmacHex(seed, msg) {
+  const key = await crypto.subtle.importKey('raw', encC.encode(seed), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, encC.encode(msg)))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// one roll worked out step by step: the messages signed, their hex output, and which bytes became the dice
+async function rollProof(game, n) {
+  const s = game.client_seeds, steps = [], dice = [];
+  for (let k = 0; dice.length < 2; k++) {
+    const msg = `${game.id}:${s[0]}:${s[1]}:${n}${k ? ':' + k : ''}`, hex = await hmacHex(game.server_seed, msg), used = [];
+    for (let i = 0; i < 64 && dice.length < 2; i += 2) {
+      const b = parseInt(hex.slice(i, i + 2), 16);
+      if (b < 252) { dice.push(b % 6 + 1); used.push({ i, b, d: b % 6 + 1 }); } else used.push({ i, b, skip: true });
+    }
+    steps.push({ msg, hex, used });
+  }
+  return { n, dice, steps };
+}
+const ptNum = (x, p) => x === 24 ? 'bar' : x === 25 ? 'off' : String(p === 0 ? x + 1 : 24 - x);
+function moveText(ms, p) {
+  if (!ms || !ms.length) return 'no move';
+  const parts = ms.map(m => `${ptNum(m.from, p)}/${ptNum(m.to, p)}${m.hit ? '*' : ''}`), c = {};
+  parts.forEach(x => c[x] = (c[x] || 0) + 1);
+  return Object.keys(c).map(k => c[k] > 1 ? `${k}(${c[k]})` : k).join(' ');
+}
+async function openGameLog(gameId) {
+  overlayOpen('glog', true);
+  const body = $('glogBody');
+  body.innerHTML = `<p class="empty">Loading the log…</p>`;
+  const [{ data: game, error }, { data: evs }] = await Promise.all([
+    SB.from('games').select('id,white,black,match_to,variant,status,created_at,updated_at,seed_hash,client_seeds,server_seed').eq('id', gameId).single(),
+    SB.from('game_events').select('seq,type,player,payload,created_at').eq('game_id', gameId).order('seq')]);
+  if (error || !game) { body.innerHTML = `<p class="empty">This match's log isn't available to you.</p>`; return; }
+  const [w, b] = await Promise.all([getProfile(game.white), getProfile(game.black)]);
+  Object.assign(GLOG, { game, events: evs || [], names: [w ? w.display_name : 'White', b ? b.display_name : 'Black'], rolls: [] });
+  // which roll number each dice event used (the opening roll re-rolls doubles, so it can use several)
+  let n = 0;
+  for (const e of GLOG.events) {
+    if (e.type === 'gamestart') { e.rollNs = []; let d; do { e.rollNs.push(n); d = game.server_seed ? (await rollProof(game, n)).dice : null; n++; } while (d && d[0] === d[1]); }
+    else if (e.type === 'turn' && !e.payload.opening) e.rollNs = [n++];
+  }
+  let ok = 0, bad = 0, hashOk = null;
+  if (game.server_seed) {
+    hashOk = (await sha256HexC(game.server_seed)) === game.seed_hash;
+    for (const e of GLOG.events) if (e.rollNs) {
+      const last = await rollProof(game, e.rollNs[e.rollNs.length - 1]);
+      e.check = last.dice[0] === e.payload.dice[0] && last.dice[1] === e.payload.dice[1];
+      e.check ? ok++ : bad++;
+    }
+  }
+  renderGameLog({ ok, bad, hashOk });
+}
+function renderGameLog(v) {
+  const g = GLOG.game, nm = GLOG.names, revealed = !!g.server_seed;
+  const t = d => new Date(d).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const copyRow = (label, val, key) => `<div class="glKV"><span>${label}</span><code>${esc(val || '—')}</code>${val ? `<button class="b small" data-copy="${key}">Copy</button>` : ''}</div>`;
+  const status = !revealed ? `<div class="glBadge wait">Match in progress. The secret seed is revealed when it ends, and then every roll can be checked.</div>`
+    : (v.hashOk && !v.bad ? `<div class="glBadge ok">✓ All ${v.ok} rolls verified</div>`
+      : `<div class="glBadge bad">✗ Check failed: ${v.hashOk ? '' : 'the seed doesn\'t match its fingerprint. '}${v.bad ? v.bad + ' roll(s) don\'t match.' : ''}</div>`);
+  const rows = GLOG.events.map(e => {
+    const who = e.player === 0 || e.player === 1 ? esc(nm[e.player]) : '';
+    let what = '';
+    if (e.type === 'gamestart') what = `<b>Game ${e.payload.gameNo} starts</b> · score ${e.payload.score.join('–')}${e.payload.crawford ? ' · Crawford' : ''} · opening roll ${e.payload.dice.join('-')}`;
+    else if (e.type === 'turn') what = `rolled <b>${e.payload.dice.join('-')}</b> · ${esc(moveText(e.payload.moves, e.player))}`;
+    else if (e.type === 'double') what = `doubles to ${(e.payload.cube && e.payload.cube.v || 1) * 2}`;
+    else if (e.type === 'take') what = 'takes'; else if (e.type === 'drop') what = 'passes';
+    else if (e.type === 'skip') what = 'can\'t move';
+    else if (e.type === 'decided') what = 'game decided: the rest is borne off automatically';
+    else if (e.type === 'gameover') what = `<b>${esc(nm[e.payload.winner])} wins game ${e.payload.gameNo}</b> · ${e.payload.points} pt${e.payload.points > 1 ? 's' : ''}`;
+    else what = esc(e.type);
+    const mark = e.rollNs ? (e.check === true ? '<i class="ok">✓</i>' : e.check === false ? '<i class="bad">✗</i>' : '') : '';
+    return `<div class="glRow"><span class="glSeq">${e.seq}</span><div class="glTxt">${e.type === 'gamestart' || e.type === 'gameover' ? '' : `<b>${who}</b> `}${what}${mark}
+      <small>${t(e.created_at)}${e.rollNs && revealed ? ` · <a data-roll="${e.seq}">roll #${e.rollNs[e.rollNs.length - 1] + 1}: show the math</a>` : ''}</small><div class="glMath" id="glm${e.seq}"></div></div></div>`;
+  }).join('');
+  $('glogBody').innerHTML = `
+    <div class="card">${status}
+      <small class="muted">${esc(nm[0])} vs ${esc(nm[1])} · ${g.match_to ? `match to ${g.match_to}` : 'one game'} · ${t(g.created_at)}. Every roll comes from a secret seed locked in before the match, mixed with a seed from each player's phone. Your phone just rechecked all of them. Read only.</small>
+      <details class="glHow"><summary>The seeds</summary>
+        ${copyRow('Fingerprint, locked before the first roll', g.seed_hash, 'hash')}
+        ${copyRow('Secret seed, revealed at the end', g.server_seed, 'seed')}
+        ${copyRow(`${esc(nm[0])}'s phone seed`, g.client_seeds && g.client_seeds[0], 's0')}
+        ${copyRow(`${esc(nm[1])}'s phone seed`, g.client_seeds && g.client_seeds[1], 's1')}
+        ${copyRow('Match ID', g.id, 'gid')}
+      </details>
+      <details class="glHow"><summary>Check it yourself</summary>
+        <p>Search "SHA256 online" and "HMAC SHA256 online" and use any free calculator.</p>
+        <p><b>1.</b> Paste the secret seed into SHA-256. You should get the fingerprint, which was fixed before the first roll.</p>
+        <p><b>2.</b> Tap "show the math" on any roll below and copy its message. In HMAC-SHA256, use the secret seed as the key and that message as the text.</p>
+        <p><b>3.</b> Read the result two characters at a time as numbers (00 = 0 … ff = 255), skipping fc–ff. Each number's remainder after dividing by 6, plus 1, is a die. The first two are the roll.</p>
+        <p class="mnote">The secret seed was locked in before the second player's phone sent its seed, so the server couldn't aim the rolls, and neither player knew the secret seed. Computer: <code>printf '%s' "MESSAGE" | openssl dgst -sha256 -hmac "SECRET SEED"</code></p>
+        <button class="b small" id="glCopy">Copy the full log</button>
+      </details></div>
+    <div class="glList">${rows}</div>`;
+  $('glogBody').onclick = async e => {
+    const c = e.target.closest('[data-copy]');
+    if (c) { const k = c.dataset.copy, val = { hash: g.seed_hash, seed: g.server_seed, s0: g.client_seeds[0], s1: g.client_seeds[1], gid: g.id }[k]; try { await navigator.clipboard.writeText(val); toast('Copied'); } catch (_) { } return; }
+    const r = e.target.closest('[data-roll]');
+    if (r) {
+      const ev = GLOG.events.find(x => String(x.seq) === r.dataset.roll), box = $('glm' + ev.seq);
+      if (box.innerHTML) { box.innerHTML = ''; return; }
+      const proofs = await Promise.all(ev.rollNs.map(n => rollProof(g, n)));
+      box.innerHTML = proofs.map((p, j) => `${ev.rollNs.length > 1 ? `<p class="mnote">${j < proofs.length - 1 ? `Roll #${p.n + 1} came out ${p.dice.join('-')}, a double, so the opening roll was rolled again.` : `Roll #${p.n + 1}:`}</p>` : ''}
+        ${p.steps.map(s => `<div class="glKV"><span>Message</span><code>${esc(s.msg)}</code><button class="b small" data-msg="${esc(s.msg)}">Copy</button></div>
+        <div class="glKV"><span>HMAC output</span><code class="glHex">${s.hex.slice(0, 16)}…</code></div>
+        <p class="mnote">${s.used.map(u => `${s.hex.slice(u.i, u.i + 2)} = ${u.b}${u.skip ? ' (skipped, 252+)' : ` → ${u.b} mod 6 = ${u.b % 6} → die ${u.d}`}`).join('<br>')}</p>`).join('')}
+        <p class="mnote"><b>Result ${p.dice.join('-')}</b></p>`).join('');
+      return;
+    }
+    const m = e.target.closest('[data-msg]');
+    if (m) { try { await navigator.clipboard.writeText(m.dataset.msg); toast('Message copied'); } catch (_) { } return; }
+    if (e.target.id === 'glCopy') {
+      const out = { match: { id: g.id, white: nm[0], black: nm[1], match_to: g.match_to, status: g.status, seed_hash: g.seed_hash, server_seed: g.server_seed, client_seeds: g.client_seeds },
+        dice_rule: 'HMAC-SHA256(key=server_seed, msg=`${id}:${client_seeds[0]}:${client_seeds[1]}:${n}` [+ `:${k}` if more bytes are needed]); bytes < 252 → b % 6 + 1; n counts rolls from 0, opening doubles are re-rolled',
+        events: GLOG.events.map(e => ({ seq: e.seq, at: e.created_at, type: e.type, player: e.player, roll_n: e.rollNs, payload: e.payload })) };
+      try { await navigator.clipboard.writeText(JSON.stringify(out, null, 1)); toast('Full log copied'); } catch (_) { toast('Couldn\'t copy'); }
+    }
+  };
+}
+window.openGameLog = openGameLog;
+document.addEventListener('click', e => { if (e.target.id === 'fairMark' && ONLINE) openGameLog(ONLINE.game.id); });
+// one-time banner introducing Fair game™
+function fairIntro() {
+  try { if (localStorage.getItem('bg-fair-intro')) return; localStorage.setItem('bg-fair-intro', '1'); } catch (e) { return; }
+  banner(`<span>🎲 <b>New: Fair game™.</b> Tap it under the board in any online match to check every roll yourself.</span>`, 'How', () =>
+    modal('Fair game™', `<p>Every online roll comes from a secret seed locked in before the match, mixed with a seed from each player's phone.</p>
+      <p>Tap <b>Fair game™</b> under the board, or on the end-of-match card. Your phone rechecks every roll and shows a ✓.</p>
+      <p>Want to check it without trusting the app? Open <b>Check it yourself</b> there and use any free SHA-256 calculator online.</p>`, [{ label: 'Got it', v: 1, cls: 'primary' }]), 30000);
+}
+
 // ---------- boot ----------
 {
   loadProfile();
@@ -5372,7 +5521,7 @@ async function openDon() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '14f2d622994c';
+const APP_BUILD = 'd1339945805f';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;

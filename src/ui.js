@@ -307,6 +307,7 @@ function renderControls() {
   if (ONLINE && ONLINE.L && G.phase !== 'over') st = `<span class="minfo">${ONLINE.spectator ? 'Watching · ' : ''}${G.variant && G.variant !== 'standard' ? VARIANTS[G.variant].name + ' · ' : ''}${ONLINE.L.matchTo ? `Match to ${ONLINE.L.matchTo}` : 'One game'}${ONLINE.L.crawford ? ' · Crawford game' : ''}${ONLINE.busy ? ' · sending…' : ''}</span> ` + st;
   $('status').innerHTML = st;
   $('controls').innerHTML = h;
+  const fm = $('fairMark'); if (fm) fm.hidden = !ONLINE;
 }
 
 function render() {
@@ -1569,9 +1570,9 @@ function renderOnlineResult(el) {
     el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div><div class="rTitle">${esc(nm[w])} wins</div>
       <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}</div>
       <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button></div>`;
+      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button></div>`;
     el.classList.add('open');
-    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
+    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
     return;
   }
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
@@ -1579,7 +1580,7 @@ function renderOnlineResult(el) {
     <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}${L.lastGame && L.lastGame.type === 'resign' ? ' · resigned' : ''}</div>
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
     <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
-    <div class="rAcc">${v ? (v.ok ? `Dice verified ✓ (${v.rolls} rolls checked against the revealed seed)` : 'Dice check failed: tell Joe') : ''}</div>
+    <div class="rAcc">${v ? `<a class="glLink" data-r="log">${v.ok ? `Fair game™ ✓ ${v.rolls} rolls verified` : 'Dice check failed: tell Joe'}</a>` : ''}</div>
     <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
@@ -1588,6 +1589,7 @@ function renderOnlineResult(el) {
   el.onclick = e => {
     const a = e.target.closest('[data-r]'); if (!a) return;
     const k = a.dataset.r;
+    if (k === 'log') return openGameLog(ONLINE.game.id);
     if (k === 'review') openReview(matchEntry(ONLINE.game.id) || G.gid);
     if (k === 'again') onlineRematch();
     if (k === 'home') { leaveOnline(); go('lobby'); }

@@ -78,12 +78,12 @@ async function seatAlert(s) {
   const p = await getProfile(s.user_id); if (!p) return;
   banner(`${avatarSVG(p.avatar, 28)}<span><b>${esc(p.display_name)}</b> wants a ${s.match_to ? s.match_to + '-point match' : 'game'}</span>`, 'Play', () => takeSeat(s.id));
 }
-function banner(html, label, fn) {
+function banner(html, label, fn, ms) {
   let b = $('banner');
   if (!b) { b = document.createElement('div'); b.id = 'banner'; document.body.appendChild(b); }
   b.innerHTML = `<div class="bnText">${html}</div><button class="b small primary" id="bnGo">${label}</button><button class="bnX" id="bnX" aria-label="Dismiss">✕</button>`;
   b.classList.add('show');
-  clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 12000);
+  clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), ms || 12000);
   $('bnGo').onclick = () => { b.classList.remove('show'); fn(); };
   $('bnX').onclick = () => b.classList.remove('show');
 }
