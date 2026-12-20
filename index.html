@@ -2265,8 +2265,30 @@ function applyPath(path) {
 // ---------- decided races end on the spot ----------
 // Once no dice can change the result (see raceDecided), the winner's checkers come off, the game is scored,
 // and a match moves on to its next game. Online the server checks the same rule before it scores anything.
-let autoKey = '', autoT = null;
+let autoKey = '', autoT = null, barKey = '', barT = null;
+// On the bar with nothing to decide: roll for the player, and play the entry when only one play (or none) exists.
+// Any choice (a double they could offer, two ways to come in or move on) stays with the player.
+function barAuto() {
+  if (CUR !== 'game' || !G || isAI(G.turn) || G.offerFrom != null) return;
+  if (ONLINE && (ONLINE.spectator || ONLINE.game.status !== 'active' || G.turn !== 0 || ONLINE.busy)) return;
+  const p = G.turn, key = [G.phase, p, G.dice && G.dice.join(''), ONLINE ? ONLINE.game.version : G.gid, G.s.bar.join(), G.s.off.join()].join('|');
+  if (key === barKey) return;
+  if (G.phase === 'preroll' && G.s.bar[p] > 0 && !canDouble(p)) {
+    barKey = key; clearTimeout(barT);
+    barT = setTimeout(() => { if (barKey === key && G.phase === 'preroll' && G.turn === p) doRoll(); }, 700);
+  } else if (G.phase === 'moving' && !G.played.length && G.turnStart && G.turnStart.bar[p] > 0) {
+    const plays = allPlays(G.turnStart, p, G.dice[0], G.dice[1]);
+    if (plays.length > 1) return;
+    barKey = key; clearTimeout(barT);
+    barT = setTimeout(() => {
+      if (barKey !== key || G.phase !== 'moving' || G.played.length) return;
+      if (plays.length === 1) applyPath(plays[0].moves);
+      setTimeout(() => { if (G.phase === 'moving' && need() === 0) done(); }, plays.length ? 650 : 0);
+    }, 900);
+  }
+}
 function autoTick() {
+  barAuto();
   if (CUR !== 'game' || !G || G.phase !== 'preroll' || G.offerFrom != null || isContact(G.s)) return;
   if (ONLINE && (ONLINE.spectator || ONLINE.game.status !== 'active')) return;
   const w = raceDecided(G.s, G.turn, NCH()); if (w < 0) return;
@@ -3522,6 +3544,7 @@ const ICONS = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
   back: '<path d="M14.5 5 7.5 12l7 7"/>',
   chev: '<path d="m9.5 6 6 6-6 6"/>',
+  swords: '<path d="M14.5 4H20v5.5L9 20.5l-5.5-5.5Z"/><path d="m5 13 6 6M3.5 20.5l2-2"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5Z"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9.5 10.5h.01M14.5 10.5h.01M9.5 14.5h5M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M16 6h2.5a.5.5 0 0 1 .5.5V8a3 3 0 0 1-3 3M8 6H5.5a.5.5 0 0 0-.5.5V8a3 3 0 0 0 3 3M12 13v3.5M8.5 20h7M9.5 20l.5-3.5h4l.5 3.5"/>',
@@ -5521,7 +5544,7 @@ function fairIntro() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'd1339945805f';
+const APP_BUILD = 'cec2cd7664d0';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
