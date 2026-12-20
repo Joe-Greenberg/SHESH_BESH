@@ -209,23 +209,37 @@ function requestsHTML(compact) {
   return rows;
 }
 function playPane() {
-  let h = '';
-  const req = requestsHTML(false);
-  if (req.length) h += `<div class="sect"><h3>Requests</h3><div class="card flush">${req.join('')}</div></div>`;
-  if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') h += `<button class="contCard" id="lResume"><span class="pulseDot"></span><span><b>Back to your match vs ${esc(ONLINE.opp.display_name)}</b><small>${score[0]}–${score[1]}</small></span>${icon('chev', 20)}</button>`;
-  const others = NET.myGames.filter(g => !ONLINE || ONLINE.game.id !== g.id);
-  if (others.length) h += `<div class="sect"><h3>Your matches</h3><div class="card flush">${others.map(g => gameRow(g, true)).join('')}</div></div>`;
-  const q = NET.quickLen;
-  h += `<div class="modeCard col gold"><div class="mRow"><span class="mIcon">${icon('globe', 26)}</span><span class="mText"><b>Quick match</b><small>Get paired with someone looking right now, closest rating first</small></span></div>
-    <div class="seg" id="qLen">${LENS.map(([v, l]) => `<button data-v="${v}" class="${v === q ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <button class="b primary big" id="qGo">Find a game</button></div>`;
-  const seats = NET.seats.filter(s => isOn(s.user_id) || Date.now() - new Date(s.created_at) < 60000);
-  h += `<div class="sect"><h3>Open games</h3><div class="card flush">`;
-  if (NET.mySeat && !NET.mySeat.quick) h += `<div class="frow"><span class="fav">${avatarSVG(PROF.avatar, 40)}</span><span class="fname"><b>Your game</b><small>${lenTxt(NET.mySeat.len)} · waiting for someone to join</small></span><button class="b small" id="lUnpost">Cancel</button></div>`;
-  for (const s of seats) { const p = NET.profiles[s.user_id]; h += `<div class="frow"><span class="fav">${avatarSVG(p.avatar, 40)}<i class="dot ${isOn(p.id) ? 'on' : ''}"></i></span><span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>${Math.round(p.rating)} · ${lenTxt(s.match_to)}${s.rated ? '' : ' · casual'}</small></span><button class="b small primary" data-seat="${s.id}">Play</button></div>`; }
-  if (!seats.length && !(NET.mySeat && !NET.mySeat.quick)) h += `<p class="mnote pad">No open games right now.</p>`;
-  h += `</div>${NET.mySeat && !NET.mySeat.quick ? '' : '<button class="b" id="lPost">Post an open game</button>'}</div>`;
+  const len = n => n ? n + '-pt' : '1 game';
+  const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? '<1m left' : m + 'm left'; };
+  const av = (p, on) => `<span class="fav">${avatarSVG(p && p.avatar, 40)}${on !== undefined ? `<i class="dot ${on ? 'on' : ''}"></i>` : ''}</span>`;
+  const turnOf = g => { const st = g.state || {}, me = g.white === ME.id ? 0 : 1; return (st.phase === 'offer' ? 1 - st.offerFrom : st.turn) === me; };
+  const matchRow = g => {
+    const W = NET.profiles[g.white], B = NET.profiles[g.black], st = g.state || {}, me = g.white === ME.id ? 0 : 1, opp = me === 0 ? B : W;
+    const sc = st.score ? (me === 0 ? st.score : [st.score[1], st.score[0]]) : [0, 0], cur = ONLINE && ONLINE.game.id === g.id;
+    return `<button class="frow" data-game="${g.id}">${av(opp, isOn(opp && opp.id))}<span class="fname"><b>${esc(opp ? opp.display_name : 'Friend')}</b><small>${varTag(g.variant)}${lenTxt(g.match_to)} · you ${sc[0]}–${sc[1]}${cur ? ' · open now' : ''}</small></span><span class="fgo ${turnOf(g) ? '' : 'dim'}">${turnOf(g) ? 'Play' : 'View'}</span></button>`;
+  };
+  const games = NET.myGames || [], mine = games.filter(turnOf), theirs = games.filter(g => !turnOf(g));
+  const inRows = (NET.chIn || []).map(c => { const p = NET.profiles[c.from_user]; return !p ? '' :
+    `<div class="frow req">${av(p, isOn(p.id))}<span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>Challenges you · ${varTag(c.variant)}${len(c.match_to)}${c.rated ? '' : ' casual'} · ${left(c.expires_at)}</small></span><button class="b small ghost rq" data-chno="${c.id}" aria-label="Decline">✕</button><button class="b small primary rq" data-chyes="${c.id}" aria-label="Accept">✓</button></div>`; }).join('');
+  const outRows = (NET.chOut || []).map(c => { const p = NET.profiles[c.to_user]; return !p ? '' :
+    `<div class="frow req out">${av(p, isOn(p.id))}<span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>You challenged · ${varTag(c.variant)}${len(c.match_to)} · ${left(c.expires_at)}</small></span><button class="b small ghost" data-chcancel="${c.id}">Cancel</button></div>`; }).join('');
+  const mySeat = NET.mySeat && !NET.mySeat.quick ? `<div class="frow">${av(PROF)}<span class="fname"><b>Your open game</b><small>${lenTxt(NET.mySeat.len)} · waiting for someone to join</small></span><button class="b small ghost" id="lUnpost">Cancel</button></div>` : '';
+  let h = `<div class="pActs"><button class="pAct gold" id="pChal">${icon('swords', 22)}<b>Challenge a friend</b></button><button class="pAct ${NET.qOpen ? 'on' : ''}" id="pQuick">${icon('globe', 22)}<b>Quick match</b></button></div>`;
+  if (NET.pickOpen) {
+    const fr = NET.friends.slice().sort((a, b) => isOn(b.id) - isOn(a.id) || a.display_name.localeCompare(b.display_name));
+    h += `<div class="card flush pDrop">${fr.length ? fr.map(p => `<button class="frow" data-chal="${p.id}">${av(p, isOn(p.id))}<span class="fname"><b>${esc(p.display_name)}</b><small>${isPlaying(p.id) ? 'In a match' : isOn(p.id) ? 'Online' : 'Offline'} · ${Math.round(p.rating)}</small></span><span class="fgo">Challenge</span></button>`).join('') : '<p class="mnote pad">Add friends in the Friends tab first.</p>'}</div>`;
+  }
+  if (NET.qOpen) h += `<div class="card pDrop"><div class="seg" id="qLen">${LENS.map(([v, l]) => `<button data-v="${v}" class="${v === NET.quickLen ? 'on' : ''}">${l}</button>`).join('')}</div><button class="b primary big" id="qGo">Find a game</button><small class="muted">Paired with someone looking right now, closest rating first.</small></div>`;
+  const yours = inRows + mine.map(matchRow).join('');
+  h += `<div class="sect"><h3>Your move${mine.length + (NET.chIn || []).length ? ` <i class="cnt">${mine.length + (NET.chIn || []).length}</i>` : ''}</h3>`;
+  h += yours ? `<div class="card flush">${yours}</div>` : `<p class="mnote pad">Nothing waiting on you.</p>`;
+  h += `</div>`;
+  const waiting = theirs.map(matchRow).join('') + outRows + mySeat;
+  if (waiting) h += `<div class="sect"><h3>Waiting on them</h3><div class="card flush">${waiting}</div></div>`;
   if (NET.live.length) h += `<div class="sect"><h3>Live now</h3><div class="card flush">${NET.live.map(g => gameRow(g, false)).join('')}</div></div>`;
+  const seats = NET.seats.filter(s => isOn(s.user_id) || Date.now() - new Date(s.created_at) < 60000);
+  if (seats.length) h += `<div class="sect"><h3>Open games</h3><div class="card flush">${seats.map(s => { const p = NET.profiles[s.user_id]; return `<div class="frow">${av(p, isOn(p.id))}<span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>${Math.round(p.rating)} · ${lenTxt(s.match_to)}${s.rated ? '' : ' · casual'}</small></span><button class="b small primary" data-seat="${s.id}">Play</button></div>`; }).join('')}</div></div>`;
+  if (!mySeat) h += `<button class="rLink pPost" id="lPost">Post an open game anyone can join</button>`;
   return h;
 }
 // ----- skill score and badges (computed by the server from recent games) -----
@@ -293,6 +307,8 @@ function bindLobby() {
   const pane = $('lPane'); if (!pane) return;
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   on('lResume', () => go('game'));
+  on('pChal', () => { NET.pickOpen = !NET.pickOpen; NET.qOpen = false; renderLobby(); });
+  on('pQuick', () => { NET.qOpen = !NET.qOpen; NET.pickOpen = false; renderLobby(); });
   on('qGo', () => postSeat('quick', NET.quickLen, true));
   on('lPost', postSetup);
   on('lUnpost', cancelMySeat);

@@ -123,9 +123,16 @@ window.openGameLog = openGameLog;
 document.addEventListener('click', e => { if (e.target.id === 'fairMark' && ONLINE) openGameLog(ONLINE.game.id); });
 // one-time banner introducing Fair game™
 function fairIntro() {
-  try { if (localStorage.getItem('bg-fair-intro')) return; localStorage.setItem('bg-fair-intro', '1'); } catch (e) { return; }
+  try { if (localStorage.getItem('bg-fair-intro')) return newsIntro(); localStorage.setItem('bg-fair-intro', '1'); } catch (e) { return; }
+  setTimeout(newsIntro, 31000);
   banner(`<span>🎲 <b>New: Fair game™.</b> Tap it under the board in any online match to check every roll yourself.</span>`, 'How', () =>
     modal('Fair game™', `<p>Every online roll comes from a secret seed locked in before the match, mixed with a seed from each player's phone.</p>
       <p>Tap <b>Fair game™</b> under the board, or on the end-of-match card. Your phone rechecks every roll and shows a ✓.</p>
       <p>Want to check it without trusting the app? Open <b>Check it yourself</b> there and use any free SHA-256 calculator online.</p>`, [{ label: 'Got it', v: 1, cls: 'primary' }]), 30000);
+}
+
+// one-time announcement: idle matches and the new-year reset
+function newsIntro() {
+  try { if (localStorage.getItem('bg-news-1219')) return; localStorage.setItem('bg-news-1219', '1'); } catch (e) { return; }
+  banner(`<span>📣 <b>Heads up.</b> Matches now stay open 3 days without a move (was 6 hours). All stats and scores reset at the start of the new year.</span>`, 'OK', () => { }, 30000);
 }
