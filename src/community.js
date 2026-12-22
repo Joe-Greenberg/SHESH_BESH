@@ -208,6 +208,17 @@ function requestsHTML(compact) {
   }
   return rows;
 }
+// finished matches anyone here can replay with the coach
+async function loadRecent() {
+  if (!SB || !ME || NET.recentLoading || (NET.recentAt && Date.now() - NET.recentAt < 60000)) return;
+  NET.recentLoading = true;
+  try {
+    const { data } = await SB.from('games').select('id,white,black,match_to,variant,state,updated_at').eq('status', 'finished').neq('variant', 'hyper').order('updated_at', { ascending: false }).limit(8);
+    NET.recentAt = Date.now(); NET.recent = data || [];
+    await Promise.all(NET.recent.flatMap(g => [g.white, g.black]).filter((v, i, a) => a.indexOf(v) === i && !NET.profiles[v]).map(id => getProfile(id).catch(() => null)));
+    if (NET.recent.length && CUR === 'lobby' && NET.tab === 'play') renderLobby();
+  } catch (e) { } finally { NET.recentLoading = false; }
+}
 function playPane() {
   const len = n => n ? n + '-pt' : '1 game';
   const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? '<1m left' : m + 'm left'; };
@@ -239,6 +250,9 @@ function playPane() {
   if (NET.live.length) h += `<div class="sect"><h3>Live now</h3><div class="card flush">${NET.live.map(g => gameRow(g, false)).join('')}</div></div>`;
   const seats = NET.seats.filter(s => isOn(s.user_id) || Date.now() - new Date(s.created_at) < 60000);
   if (seats.length) h += `<div class="sect"><h3>Open games</h3><div class="card flush">${seats.map(s => { const p = NET.profiles[s.user_id]; return `<div class="frow">${av(p, isOn(p.id))}<span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>${Math.round(p.rating)} · ${lenTxt(s.match_to)}${s.rated ? '' : ' · casual'}</small></span><button class="b small primary" data-seat="${s.id}">Play</button></div>`; }).join('')}</div></div>`;
+  if (NET.recent && NET.recent.length) h += `<div class="sect"><h3>Recent matches</h3><div class="card flush">${NET.recent.map(g => { const W = NET.profiles[g.white], B = NET.profiles[g.black], sc = (g.state && g.state.score) || [0, 0];
+    return `<button class="frow" data-replay="${g.id}"><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${varTag(g.variant)}${lenTxt(g.match_to)} · ${sc[0]}–${sc[1]} · ${new Date(g.updated_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small></span><span class="fgo">Replay</span></button>`; }).join('')}</div></div>`;
+  else loadRecent();
   if (!mySeat) h += `<button class="rLink pPost" id="lPost">Post an open game anyone can join</button>`;
   return h;
 }
@@ -307,6 +321,7 @@ function bindLobby() {
   const pane = $('lPane'); if (!pane) return;
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   on('lResume', () => go('game'));
+  const lb = $('lobbyBody'); if (lb && !lb._rp) { lb._rp = 1; lb.addEventListener('click', e => { const r = e.target.closest('[data-replay]'); if (r) openReplay(r.dataset.replay); }); }
   on('pChal', () => { NET.pickOpen = !NET.pickOpen; NET.qOpen = false; renderLobby(); });
   on('pQuick', () => { NET.qOpen = !NET.qOpen; NET.pickOpen = false; renderLobby(); });
   on('qGo', () => postSeat('quick', NET.quickLen, true));

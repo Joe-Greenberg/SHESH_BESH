@@ -77,6 +77,7 @@ function renderGameLog(v) {
   }).join('');
   $('glogBody').innerHTML = `
     <div class="card">${status}
+      <button class="b small primary glReplay" onclick="openReplay('${g.id}')">Replay with coach</button>
       <small class="muted">${esc(nm[0])} vs ${esc(nm[1])} · ${g.match_to ? `match to ${g.match_to}` : 'one game'} · ${t(g.created_at)}. Every roll comes from a secret seed locked in before the match, mixed with a seed from each player's phone. Your phone just rechecked all of them. Read only.</small>
       <details class="glHow"><summary>The seeds</summary>
         ${copyRow('Fingerprint, locked before the first roll', g.seed_hash, 'hash')}

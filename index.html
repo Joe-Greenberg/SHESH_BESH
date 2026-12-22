@@ -228,7 +228,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 .b.primary:active{filter:brightness(.95)}
 .b.primary,.b.big{font-weight:700;font-size:17px}
 .card,.modeCard,.contCard,.scol,.tile,.sitem,#revDetail,.fig{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);box-shadow:0 12px 30px -18px rgba(0,0,0,.8)}
-.screen{z-index:6}#review{z-index:8}#glog{z-index:9}.auth{z-index:10}
+.screen{z-index:6}#review{z-index:8}#glog{z-index:9}#replay{z-index:10}.auth{z-index:10}
 .screen{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%)}
 .screen .ovBody{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px);max-width:560px;display:flex;flex-direction:column;gap:14px}
 .screen .ovBody>*{flex-shrink:0}
@@ -414,6 +414,13 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 .pAct b{font-size:15px}.pAct svg{color:var(--muted)}.pAct.gold{background:linear-gradient(135deg,rgba(240,195,90,.24),rgba(240,195,90,.06));border-color:rgba(240,195,90,.4)}.pAct.gold svg{color:var(--gold)}.pAct.on{border-color:rgba(240,195,90,.5)}
 .pDrop{margin:-2px 0 12px;display:flex;flex-direction:column;gap:10px}.pDrop.flush{gap:0}
 .sect h3 .cnt{margin-left:6px;font-style:normal;background:var(--gold);color:var(--goldInk);border-radius:9px;padding:1px 7px;font-size:11px;font-weight:800}.pPost{display:block;margin:4px auto 10px}
+.rpTop{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}.rpNames{font-size:15px}.rpTabs{margin-bottom:8px}
+.rpGWrap{cursor:pointer;margin-bottom:6px}.rpGraph{width:100%;height:70px;display:block}.rpGraph .ln{fill:none;stroke:var(--gold);stroke-width:1.6}.rpGraph .mid{stroke:var(--line);stroke-dasharray:3 3}.rpGraph .cur{stroke:var(--ink);stroke-opacity:.5}
+.rpGraph .gm-blunder{fill:#ef4444}.rpGraph .gm-mistake{fill:#f59e0b}.rpGraph .gm-inaccuracy{fill:#eab308;opacity:.7}
+.rpGLab{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:8px}.rpGLab i{display:inline-block;width:7px;height:7px;background:#ef4444;margin:0 3px 0 6px}.rpGLab .dotc{border-radius:50%}.rpGLab .dotd{transform:rotate(45deg)}
+.rpBoard svg{width:100%;height:auto;display:block}.rpCtl{display:flex;gap:6px;justify-content:center;margin:10px 0 4px}.rpCtl .primary{min-width:96px}
+.rpStep{text-align:center;font-size:12px;margin-bottom:8px}.rpNote p{margin:6px 0}.rpCube{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:6px 0}.rpCube.bad{border-color:#f59e0b}
+.rpOpt{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:10px 2px}
 </style>
 </head>
 <body>
@@ -447,6 +454,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="sheetW" id="profileWrap"><div class="sheetC"><h2 id="pTitle">Your profile</h2><div id="pBody"></div><div class="sheetBtns" id="pBtns"></div></div></div>
 <div id="modalWrap"><div id="modal"><h2 id="mTitle"></h2><div id="mBody"></div><div class="sheetBtns" id="mBtns"></div></div></div>
 <div class="overlay" id="review"><div class="ovHead"><h2>Game review</h2><button class="icon" data-close="review" aria-label="Close review">&#10005;</button></div><div class="ovBody" id="revBody"></div></div>
+<div class="overlay" id="replay"><div class="ovHead"><h2>Replay &amp; coach</h2><button class="icon" data-close="replay" aria-label="Close replay">&#10005;</button></div><div class="ovBody" id="replayBody"></div></div>
 <div class="overlay" id="glog"><div class="ovHead"><h2>Fair game™</h2><button class="icon" data-close="glog" aria-label="Close log">&#10005;</button></div><div class="ovBody" id="glogBody"></div></div>
 <div class="overlay screen" id="stats"><div class="ovBody" id="statsBody"></div></div>
 <script type="text/plain" id="workerSrc">
@@ -3167,8 +3175,17 @@ function checkerShape(setId, side, pfx) {
   }
 }
 // board base with theme
+// paper finish: every board as a flat, muted print with fine grain and thin ink lines
+const PAPER = () => typeof window !== 'undefined' && !!window.__PAPER;
+function mixHex(a, b, t) { const p = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)); if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a; const A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+function paperize(T) {
+  if (T.paperNative) return T;
+  const m = c => typeof c === 'string' ? mixHex(c, '#efe8da', .16) : c, f = T.felt.map(m), fr = T.frame.map(m);
+  return { ...T, felt: [f[1], f[1]], frame: [fr[1], fr[1]], pa: m(T.pa), pb: m(T.pb), bar: m(T.bar), tray: m(T.tray), noise: Math.max(T.noise || 0, .1), shine: false, neon: false, grain: false, paper: true };
+}
 function boardBaseThemed(T) {
   T = T || curBoard();
+  if (PAPER()) T = paperize(T);
   let h = `<defs>${checkerDefs(EQ('checkers'), 'cg')}
   <linearGradient id="felt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.felt[0]}"/><stop offset=".5" stop-color="${T.felt[1]}"/><stop offset="1" stop-color="${T.felt[0]}"/></linearGradient>
   <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.frame[0]}"/><stop offset="1" stop-color="${T.frame[1]}"/></linearGradient>
@@ -3213,6 +3230,7 @@ function boardBaseThemed(T) {
     }
     if (T.inlay) { h += `<path d="${d}" fill="${col}" stroke="${k % 2 ? 'url(#pearl)' : '#3a2416'}" stroke-width="1.4" stroke-opacity=".8"/>`; continue; }
     if (T.neon) h += `<path d="${d}" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".35" stroke-width="5"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
+    else if (T.paper) h += `<path d="${d}" fill="${col}" stroke="#22231f" stroke-opacity=".22" stroke-width=".8"/>`;
     else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
   }
   return h;
@@ -3460,9 +3478,9 @@ function renderOnlineResult(el) {
     el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div><div class="rTitle">${esc(nm[w])} wins</div>
       <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}</div>
       <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button></div>`;
+      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button><button class="rLink" data-r="replay">Replay &amp; coach</button></div>`;
     el.classList.add('open');
-    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
+    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'replay') { openReplay(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
     return;
   }
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
@@ -3474,12 +3492,13 @@ function renderOnlineResult(el) {
     <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
-    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
+    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="replay">Replay &amp; coach</button></div>`;
   el.classList.add('open');
   el.onclick = e => {
     const a = e.target.closest('[data-r]'); if (!a) return;
     const k = a.dataset.r;
     if (k === 'log') return openGameLog(ONLINE.game.id);
+    if (k === 'replay') return openReplay(ONLINE.game.id);
     if (k === 'review') openReview(matchEntry(ONLINE.game.id) || G.gid);
     if (k === 'again') onlineRematch();
     if (k === 'home') { leaveOnline(); go('lobby'); }
@@ -3573,12 +3592,33 @@ function meSub() {
 }
 
 // ----- main menu -----
+function renderHomePaper(reqLine, inProg, lv, onlineCount) {
+  const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  $('homeBody').innerHTML = `<div class="pHome">
+    <div class="pMast"><span class="wm">Shesh Besh</span><span class="acts">${typeof bellHTML === 'function' ? bellHTML() : ''}<button class="meBtn" id="hMe" aria-label="Profile">${avatarSVG(PROF.avatar, 34)}</button></span></div>
+    ${MYPROF && reqLine ? `<button class="pReq" id="hReq"><span>${reqLine.replace(/[⚔️🤝]\uFE0F?\s?/gu, '')}</span><span>→</span></button>` : ''}
+    <div class="pKick">${greet}, ${esc(PROF.name)}</div>
+    <h1 class="pHead">A game of<br><em>chance &amp; skill.</em></h1>
+    <div class="pBoard">${staticBoard(newState(), {})}</div>
+    ${inProg ? `<button class="pBtn" id="hContinue">${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}<span>→</span></button>` : ''}
+    <button class="pBtn ink" id="hOnline"><span>Play online<small>${onlineCount ? onlineCount + ' friend' + (onlineCount > 1 ? 's' : '') + ' online' : 'Live matches with friends'}</small></span><span>→</span></button>
+    <div class="pList">
+      <button id="hPlayAI"><span class="no">01</span><span><b>Computer</b><small>${lv[0].toUpperCase() + lv.slice(1)} difficulty</small></span><span>→</span></button>
+      <button id="hPlayPP"><span class="no">02</span><span><b>Pass &amp; play</b><small>Two players, one phone</small></span><span>→</span></button>
+      <div id="hModes">
+      <button data-mode="nack"><span class="no">03</span><span><b>Nackgammon</b><small>Four back checkers each</small></span><span>→</span></button>
+      <button data-mode="hyper"><span class="no">04</span><span><b>Hypergammon</b><small>Three checkers each, quick games</small></span><span>→</span></button>
+      <button data-mode="don"><span class="no">05</span><span><b>Double or not</b><small>Cube drills graded by the engine</small></span><span>→</span></button>
+      </div>
+    </div></div>`;
+}
 function renderHome() {
   const lv = settings.level, inProg = gameInProgress();
   const onlineCount = NET.friends ? NET.friends.filter(f => NET.online.has(f.id)).length : 0;
   const nIn = (NET.chIn || []).length, nFr = (NET.pending || []).length;
   const reqLine = [nIn ? `⚔️ ${nIn} challenge${nIn > 1 ? 's' : ''}` : '', nFr ? `🤝 ${nFr} friend request${nFr > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
-  $('homeBody').innerHTML = `
+  if (PAPER()) renderHomePaper(reqLine, inProg, lv, onlineCount);
+  else $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
       ${typeof bellHTML === 'function' ? bellHTML() : ''}
@@ -4648,6 +4688,17 @@ function requestsHTML(compact) {
   }
   return rows;
 }
+// finished matches anyone here can replay with the coach
+async function loadRecent() {
+  if (!SB || !ME || NET.recentLoading || (NET.recentAt && Date.now() - NET.recentAt < 60000)) return;
+  NET.recentLoading = true;
+  try {
+    const { data } = await SB.from('games').select('id,white,black,match_to,variant,state,updated_at').eq('status', 'finished').neq('variant', 'hyper').order('updated_at', { ascending: false }).limit(8);
+    NET.recentAt = Date.now(); NET.recent = data || [];
+    await Promise.all(NET.recent.flatMap(g => [g.white, g.black]).filter((v, i, a) => a.indexOf(v) === i && !NET.profiles[v]).map(id => getProfile(id).catch(() => null)));
+    if (NET.recent.length && CUR === 'lobby' && NET.tab === 'play') renderLobby();
+  } catch (e) { } finally { NET.recentLoading = false; }
+}
 function playPane() {
   const len = n => n ? n + '-pt' : '1 game';
   const left = t => { const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000)); return m < 1 ? '<1m left' : m + 'm left'; };
@@ -4679,6 +4730,9 @@ function playPane() {
   if (NET.live.length) h += `<div class="sect"><h3>Live now</h3><div class="card flush">${NET.live.map(g => gameRow(g, false)).join('')}</div></div>`;
   const seats = NET.seats.filter(s => isOn(s.user_id) || Date.now() - new Date(s.created_at) < 60000);
   if (seats.length) h += `<div class="sect"><h3>Open games</h3><div class="card flush">${seats.map(s => { const p = NET.profiles[s.user_id]; return `<div class="frow">${av(p, isOn(p.id))}<span class="fname" data-player="${p.id}"><b>${esc(p.display_name)}</b><small>${Math.round(p.rating)} · ${lenTxt(s.match_to)}${s.rated ? '' : ' · casual'}</small></span><button class="b small primary" data-seat="${s.id}">Play</button></div>`; }).join('')}</div></div>`;
+  if (NET.recent && NET.recent.length) h += `<div class="sect"><h3>Recent matches</h3><div class="card flush">${NET.recent.map(g => { const W = NET.profiles[g.white], B = NET.profiles[g.black], sc = (g.state && g.state.score) || [0, 0];
+    return `<button class="frow" data-replay="${g.id}"><span class="fname"><b>${esc(W ? W.display_name : '?')} vs ${esc(B ? B.display_name : '?')}</b><small>${varTag(g.variant)}${lenTxt(g.match_to)} · ${sc[0]}–${sc[1]} · ${new Date(g.updated_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small></span><span class="fgo">Replay</span></button>`; }).join('')}</div></div>`;
+  else loadRecent();
   if (!mySeat) h += `<button class="rLink pPost" id="lPost">Post an open game anyone can join</button>`;
   return h;
 }
@@ -4747,6 +4801,7 @@ function bindLobby() {
   const pane = $('lPane'); if (!pane) return;
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   on('lResume', () => go('game'));
+  const lb = $('lobbyBody'); if (lb && !lb._rp) { lb._rp = 1; lb.addEventListener('click', e => { const r = e.target.closest('[data-replay]'); if (r) openReplay(r.dataset.replay); }); }
   on('pChal', () => { NET.pickOpen = !NET.pickOpen; NET.qOpen = false; renderLobby(); });
   on('pQuick', () => { NET.qOpen = !NET.qOpen; NET.pickOpen = false; renderLobby(); });
   on('qGo', () => postSeat('quick', NET.quickLen, true));
@@ -5464,6 +5519,7 @@ function renderGameLog(v) {
   }).join('');
   $('glogBody').innerHTML = `
     <div class="card">${status}
+      <button class="b small primary glReplay" onclick="openReplay('${g.id}')">Replay with coach</button>
       <small class="muted">${esc(nm[0])} vs ${esc(nm[1])} · ${g.match_to ? `match to ${g.match_to}` : 'one game'} · ${t(g.created_at)}. Every roll comes from a secret seed locked in before the match, mixed with a seed from each player's phone. Your phone just rechecked all of them. Read only.</small>
       <details class="glHow"><summary>The seeds</summary>
         ${copyRow('Fingerprint, locked before the first roll', g.seed_hash, 'hash')}
@@ -5524,6 +5580,178 @@ function newsIntro() {
   banner(`<span>📣 <b>Heads up.</b> Matches now stay open 3 days without a move (was 6 hours). All stats and scores reset at the start of the new year.</span>`, 'OK', () => { }, 30000);
 }
 
+// ---------- replay with coach: every turn of a match, pieces moving, a coach note on each decision ----------
+const RP = { gid: null, game: null, names: ['', ''], games: [], gi: 0, i: 0, playing: false, showBest: true, timer: null, busy: false };
+// split the event log into games, with the score at the start of each (reviews weigh moves by the match score)
+function rpGames(game, evs) {
+  const out = []; let cur = null;
+  for (const e of evs) {
+    const p = e.payload || {};
+    if (e.type === 'gamestart') {
+      cur = { n: p.gameNo, score: p.score || [0, 0], crawford: !!p.crawford, rec: [], moves: [], over: null };
+      cur.rec.push({ t: 'gamestart', n: p.gameNo, match: game.match_to ? { to: game.match_to, score: p.score || [0, 0], crawford: !!p.crawford } : { to: 1, score: [0, 0], crawford: false } });
+      cur.moves.push(null); out.push(cur);
+    } else if (!cur) continue;
+    else if (e.type === 'turn') { cur.rec.push({ t: 'turn', p: e.player, s0: p.s0, dice: p.dice, cube: p.cube, couldDouble: p.couldDouble, opening: p.opening, s1: p.s1 }); cur.moves.push(p.moves || []); }
+    else if (e.type === 'double' || e.type === 'take' || e.type === 'drop') { cur.rec.push({ t: e.type, p: e.player, s0: p.s0, cube: p.cube }); cur.moves.push(null); }
+    else if (e.type === 'gameover') cur.over = p;
+  }
+  return out.filter(g => g.rec.length > 1);
+}
+async function openReplay(gameId) {
+  overlayOpen('replay', true);
+  const body = $('replayBody');
+  body.innerHTML = `<p class="empty">Loading the match…</p>`;
+  const [{ data: game }, { data: evs }] = await Promise.all([
+    SB.from('games').select('id,white,black,match_to,variant,status,created_at').eq('id', gameId).single(),
+    SB.from('game_events').select('seq,type,player,payload').eq('game_id', gameId).order('seq')]);
+  if (!game || !evs || !evs.length) { body.innerHTML = `<p class="empty">This match's moves aren't available to you.</p>`; return; }
+  if (game.variant === 'hyper') { body.innerHTML = `<p class="empty">Replays with coaching work for regular backgammon and Nackgammon, not Hypergammon.</p>`; return; }
+  const [w, b] = await Promise.all([getProfile(game.white), getProfile(game.black)]);
+  Object.assign(RP, { gid: gameId, game, names: [w ? w.display_name : 'White', b ? b.display_name : 'Black'], games: rpGames(game, evs), gi: 0, i: 0, playing: false });
+  if (!RP.games.length) { body.innerHTML = `<p class="empty">No moves played yet.</p>`; return; }
+  rpLoad(0);
+}
+async function rpLoad(gi) {
+  rpStop(); RP.gi = gi; RP.i = 0;
+  const g = RP.games[gi];
+  if (!g.an) {
+    $('replayBody').innerHTML = `${rpHeader()}<p class="empty" id="rpProg">Coach is analyzing game ${g.n}…</p>`;
+    rpBindHeader();
+    try {
+      const an = await engCallBg('analyzeGame', { rec: g.rec, plies: 1 }, null, f => { const el = $('rpProg'); if (el) el.textContent = `Coach is analyzing game ${g.n}… ${Math.round(f * 100)}%`; });
+      g.an = an;
+    } catch (e) { $('replayBody').innerHTML = `${rpHeader()}<p class="empty">Couldn't analyze this game.</p>`; rpBindHeader(); return; }
+    if (RP.gi !== gi) return;
+  }
+  // one step per turn or cube action; the board shows the position before it, then the move plays out
+  g.steps = [];
+  g.an.events.forEach((r, k) => { const ev = g.rec[k]; if (ev.t !== 'gamestart') g.steps.push({ r, ev, moves: g.moves[k] }); });
+  rpRender();
+}
+function rpHeader() {
+  const g = RP.games[RP.gi], nm = RP.names, M = RP.game.match_to;
+  const tabs = RP.games.length > 1 ? `<div class="seg rpTabs">${RP.games.map((x, i) => `<button data-g="${i}" class="${i === RP.gi ? 'on' : ''}">G${x.n}</button>`).join('')}</div>` : '';
+  const sc = g ? `${g.score[0]}–${g.score[1]}${g.crawford ? ' · Crawford' : ''}` : '';
+  return `<div class="rpTop"><div class="rpNames">${chip(0)}<b>${esc(nm[0])}</b><span class="muted"> vs </span>${chip(1)}<b>${esc(nm[1])}</b></div>
+    <small class="muted">${M ? `Match to ${M}` : 'One game'}${g ? ` · Game ${g.n} · score ${sc}` : ''}</small></div>${tabs}`;
+}
+function rpBindHeader() {
+  const t = $('replayBody').querySelector('.rpTabs');
+  if (t) t.onclick = e => { const b = e.target.closest('[data-g]'); if (b && +b.dataset.g !== RP.gi) rpLoad(+b.dataset.g); };
+}
+// winning chances for the first player after each step, from the coach's numbers
+function rpCurve(g) {
+  let last = 0.5;
+  return g.steps.map(s => {
+    const r = s.r, p = s.ev.p, ok = v => typeof v === 'number' && isFinite(v);
+    const mw = r.move && (r.move.played && ok(r.move.played.win) ? r.move.played.win : r.move.cands && r.move.cands[0] && ok(r.move.cands[0].win) ? r.move.cands[0].win : null);
+    if (mw !== null && mw !== undefined) last = p === 0 ? mw : 1 - mw;
+    else if (r.cube && ok(r.cube.win)) { const d = s.ev.t === 'take' || s.ev.t === 'drop' ? 1 - p : p; last = d === 0 ? r.cube.win : 1 - r.cube.win; }
+    return last;
+  });
+}
+const RP_BAD = ['inaccuracy', 'mistake', 'blunder'];
+function rpGrade(s) { const r = s.r; return r.cube && r.cube.err > 0.001 ? r.cube.grade : r.move && !r.move.forced ? r.move.grade || 'good' : ''; }
+function rpGraph(g) {
+  const cv = rpCurve(g), n = cv.length, W2 = 340, H2 = 70, x = i => 6 + i * (W2 - 12) / Math.max(1, n - 1), y = v => 6 + (1 - v) * (H2 - 12);
+  let d = cv.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  const marks = g.steps.map((s, i) => { const gr = rpGrade(s); if (!RP_BAD.includes(gr)) return ''; const cube = s.r.cube && s.r.cube.err > 0.001;
+    return cube ? `<rect x="${x(i) - 3.5}" y="${y(cv[i]) - 3.5}" width="7" height="7" transform="rotate(45 ${x(i)} ${y(cv[i])})" class="gm-${gr}"/>` : `<circle cx="${x(i)}" cy="${y(cv[i])}" r="3.6" class="gm-${gr}"/>`; }).join('');
+  return `<svg class="rpGraph" viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none"><line x1="0" x2="${W2}" y1="${H2 / 2}" y2="${H2 / 2}" class="mid"/>
+    <path d="${d}" class="ln"/>${marks}<line class="cur" x1="${x(RP.i)}" x2="${x(RP.i)}" y1="0" y2="${H2}"/></svg>
+    <div class="rpGLab"><span>${esc(RP.names[0])} winning ↑</span><span><i class="dotc"></i>move error <i class="dotd"></i>cube error</span></div>`;
+}
+function rpNote(s) {
+  const nm = RP.names, ev = s.ev, p = ev.p, P = nm[p], r = s.r, cv = ev.cube && ev.cube.v || 1;
+  const title = ev.t === 'turn' ? `${esc(P)} rolled ${ev.dice[0]}-${ev.dice[1]}` : ev.t === 'double' ? `${esc(P)} doubled to ${cv * 2}` : ev.t === 'take' ? `${esc(P)} took` : `${esc(P)} passed`;
+  let h = '';
+  if (r.cube && (ev.t !== 'turn' || r.cube.err > 0.001)) { // a cube decision: the double, take or pass itself, or a missed double before the roll
+    const x = cubeExplain({ r, ev }, nm), c = r.cube;
+    const label = ev.t === 'turn' ? 'Before rolling' : '';
+    h += `<div class="rpCube ${c.err > 0.001 ? 'bad' : ''}">${label ? `<small class="muted">${label}</small>` : ''}<p><b>${esc(x.head)}</b>${c.err > 0.001 ? ' ' + gradeChip(c.grade) : ''}</p><p>${esc(x.why)}</p>${x.cost ? `<p class="cost">${esc(x.cost)}</p>` : ''}</div>`;
+  }
+  if (ev.t === 'turn' && r.move) {
+    const m = r.move;
+    if (m.none) h += `<p>No legal move with this roll.</p>`;
+    else if (m.forced) h += `<p>Only one legal move: ${esc(m.cands[0].text)}.</p>`;
+    else {
+      const best = m.played.rank === 1, g = m.grade || 'good', pw = m.played.win ?? ((m.cands || []).find(c => c.text === m.played.text) || {}).win ?? m.best.win, wb = best ? m.best.win : pw;
+      h += `<p>${gradeChip(best ? 'best' : g)} Played <b>${esc(m.played.text)}</b>${best ? ', the best move.' : `. Best was <b class="t-best">${esc(m.best.text)}</b>.`}</p>`;
+      if (!best) h += `<p class="cost">Equity lost: ${(m.err * cv).toFixed(3)} · winning chances ${pct(m.best.win)} → ${pct(pw)}</p>`;
+      if (!best && RP_BAD.includes(g)) h += whyHtml(m.why);
+      h += winBar(P, p, wb);
+    }
+  }
+  return `<div class="dhead">${chip(p)}<b>${title}</b></div>${h || '<p class="muted">—</p>'}`;
+}
+function rpBoard(s, state, arrows) {
+  const ev = s.ev;
+  return staticBoard(state, { arrows: arrows || [], cube: ev.cube, dice: ev.t === 'turn' ? ev.dice : null, diceP: ev.p });
+}
+function rpArrows(s) {
+  const m = s.r.move; if (!m || !m.played || m.forced || !RP.showBest) return [];
+  if (m.played.rank === 1) return [];
+  return [{ p: s.ev.p, moves: m.best.moves, color: '#4ade80' }, { p: s.ev.p, moves: m.played.moves, color: '#ffffff', dash: true }];
+}
+function rpRender() {
+  const g = RP.games[RP.gi], s = g.steps[RP.i], n = g.steps.length;
+  const errIdx = g.steps.map((x, i) => RP_BAD.includes(rpGrade(x)) ? i : -1).filter(i => i >= 0);
+  $('replayBody').innerHTML = `${rpHeader()}
+    <div class="rpGWrap" id="rpGraph">${rpGraph(g)}</div>
+    <div class="rpBoard" id="rpBoard">${rpBoard(s, s.ev.s0, rpArrows(s))}</div>
+    <div class="rpCtl">
+      <button class="b small" id="rpFirst" aria-label="First">⏮</button><button class="b small" id="rpPrev" aria-label="Previous">‹</button>
+      <button class="b small primary" id="rpPlay">${RP.playing ? '❚❚ Pause' : '▶ Play'}</button>
+      <button class="b small" id="rpNext" aria-label="Next">›</button><button class="b small" id="rpErr" aria-label="Next error">Next error</button>
+    </div>
+    <div class="rpStep muted">Turn ${RP.i + 1} of ${n} · ${errIdx.length} error${errIdx.length === 1 ? '' : 's'} in this game</div>
+    <div class="card rpNote" id="rpNote">${rpNote(s)}</div>
+    <label class="rpOpt"><input type="checkbox" id="rpBest" ${RP.showBest ? 'checked' : ''}> Show the best move (green) against the move played (white dashes)</label>
+    ${g.over ? `<p class="mnote">Game ${g.n}: ${esc(RP.names[g.over.winner])} won ${g.over.points} point${g.over.points > 1 ? 's' : ''}${g.over.type === 'drop' ? ' (double passed)' : g.over.type === 2 ? ' (gammon)' : g.over.type === 3 ? ' (backgammon)' : ''}.</p>` : ''}`;
+  rpBindHeader();
+  $('rpFirst').onclick = () => rpGo(0);
+  $('rpPrev').onclick = () => rpGo(RP.i - 1);
+  $('rpNext').onclick = () => rpGo(RP.i + 1, true);
+  $('rpErr').onclick = () => { const k = errIdx.find(i => i > RP.i); if (k !== undefined) rpGo(k); else toast('No more errors in this game'); };
+  $('rpPlay').onclick = () => RP.playing ? rpStop(true) : rpPlay();
+  $('rpBest').onchange = e => { RP.showBest = e.target.checked; rpRender(); };
+  $('rpGraph').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); rpGo(Math.round((e.clientX - r.left) / r.width * (n - 1))); };
+}
+function rpGo(i, animate) {
+  const g = RP.games[RP.gi]; i = Math.max(0, Math.min(g.steps.length - 1, i));
+  if (!animate) { if (!RP.playing) rpStop(); RP.i = i; rpRender(); return; }
+  // play the current turn's checkers out, then land on the next step
+  const s = g.steps[RP.i];
+  if (s.ev.t !== 'turn' || !s.moves || !s.moves.length || i === RP.i) { RP.i = i; rpRender(); return; }
+  rpAnimate(s, () => { RP.i = i; rpRender(); });
+}
+function rpAnimate(s, done) {
+  const st = cloneS(s.ev.s0), p = s.ev.p, ms = s.moves.slice(); let k = 0;
+  const tick = () => {
+    if (k >= ms.length) { RP.timer = setTimeout(done, 420); return; }
+    applyMove(st, p, ms[k++]);
+    const el = $('rpBoard'); if (!el) return;
+    el.innerHTML = rpBoard(s, st, []);
+    RP.timer = setTimeout(tick, 360);
+  };
+  RP.timer = setTimeout(tick, 250);
+}
+function rpPlay() {
+  RP.playing = true; const btn = $('rpPlay'); if (btn) btn.textContent = '❚❚ Pause';
+  const step = () => {
+    if (!RP.playing) return;
+    const g = RP.games[RP.gi];
+    if (RP.i >= g.steps.length - 1) { rpStop(true); return; }
+    const s = g.steps[RP.i];
+    const go = () => { if (!RP.playing) return; RP.i++; rpRender(); RP.timer = setTimeout(step, RP_BAD.includes(rpGrade(g.steps[RP.i])) ? 2600 : 900); };
+    if (s.ev.t === 'turn' && s.moves && s.moves.length) rpAnimate(s, go); else RP.timer = setTimeout(go, 500);
+  };
+  step();
+}
+function rpStop(rerender) { RP.playing = false; clearTimeout(RP.timer); if (rerender && $('rpPlay')) $('rpPlay').textContent = '▶ Play'; }
+window.openReplay = openReplay;
+
 // ---------- boot ----------
 {
   loadProfile();
@@ -5572,7 +5800,7 @@ function newsIntro() {
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = '62779ace35bf';
+const APP_BUILD = 'f5808848b950';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;

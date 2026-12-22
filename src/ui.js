@@ -1299,8 +1299,17 @@ function checkerShape(setId, side, pfx) {
   }
 }
 // board base with theme
+// paper finish: every board as a flat, muted print with fine grain and thin ink lines
+const PAPER = () => typeof window !== 'undefined' && !!window.__PAPER;
+function mixHex(a, b, t) { const p = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)); if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a; const A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+function paperize(T) {
+  if (T.paperNative) return T;
+  const m = c => typeof c === 'string' ? mixHex(c, '#efe8da', .16) : c, f = T.felt.map(m), fr = T.frame.map(m);
+  return { ...T, felt: [f[1], f[1]], frame: [fr[1], fr[1]], pa: m(T.pa), pb: m(T.pb), bar: m(T.bar), tray: m(T.tray), noise: Math.max(T.noise || 0, .1), shine: false, neon: false, grain: false, paper: true };
+}
 function boardBaseThemed(T) {
   T = T || curBoard();
+  if (PAPER()) T = paperize(T);
   let h = `<defs>${checkerDefs(EQ('checkers'), 'cg')}
   <linearGradient id="felt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.felt[0]}"/><stop offset=".5" stop-color="${T.felt[1]}"/><stop offset="1" stop-color="${T.felt[0]}"/></linearGradient>
   <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.frame[0]}"/><stop offset="1" stop-color="${T.frame[1]}"/></linearGradient>
@@ -1345,6 +1354,7 @@ function boardBaseThemed(T) {
     }
     if (T.inlay) { h += `<path d="${d}" fill="${col}" stroke="${k % 2 ? 'url(#pearl)' : '#3a2416'}" stroke-width="1.4" stroke-opacity=".8"/>`; continue; }
     if (T.neon) h += `<path d="${d}" fill="${col}" fill-opacity=".08" stroke="${col}" stroke-opacity=".35" stroke-width="5"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
+    else if (T.paper) h += `<path d="${d}" fill="${col}" stroke="#22231f" stroke-opacity=".22" stroke-width=".8"/>`;
     else h += `<path d="${d}" fill="${col}"/><path d="${d}" fill="url(#ptsh)"/>`;
   }
   return h;
@@ -1592,9 +1602,9 @@ function renderOnlineResult(el) {
     el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div><div class="rTitle">${esc(nm[w])} wins</div>
       <div class="rSub">${L.matchTo ? `Match to ${L.matchTo}` : 'One game'}</div>
       <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button></div>`;
+      <div class="rBtns"><button class="b primary" data-r="home">Back to lobby</button></div><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="log">Fair game™</button><button class="rLink" data-r="replay">Replay &amp; coach</button></div>`;
     el.classList.add('open');
-    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
+    el.onclick = e => { const a = e.target.closest('[data-r]'); if (!a) return; if (a.dataset.r === 'log') { openGameLog(ONLINE.game.id); return; } if (a.dataset.r === 'replay') { openReplay(ONLINE.game.id); return; } if (a.dataset.r === 'home') { leaveOnline(); go('lobby'); } else { G.resultHidden = true; renderResult(); renderControls(); } };
     return;
   }
   el.innerHTML = `<div class="rcard"><div class="rAv">${avatarSVG(playerAvatar(w), 64)}</div>
@@ -1606,12 +1616,13 @@ function renderOnlineResult(el) {
     <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
-    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
+    <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="replay">Replay &amp; coach</button></div>`;
   el.classList.add('open');
   el.onclick = e => {
     const a = e.target.closest('[data-r]'); if (!a) return;
     const k = a.dataset.r;
     if (k === 'log') return openGameLog(ONLINE.game.id);
+    if (k === 'replay') return openReplay(ONLINE.game.id);
     if (k === 'review') openReview(matchEntry(ONLINE.game.id) || G.gid);
     if (k === 'again') onlineRematch();
     if (k === 'home') { leaveOnline(); go('lobby'); }
@@ -1705,12 +1716,33 @@ function meSub() {
 }
 
 // ----- main menu -----
+function renderHomePaper(reqLine, inProg, lv, onlineCount) {
+  const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  $('homeBody').innerHTML = `<div class="pHome">
+    <div class="pMast"><span class="wm">Shesh Besh</span><span class="acts">${typeof bellHTML === 'function' ? bellHTML() : ''}<button class="meBtn" id="hMe" aria-label="Profile">${avatarSVG(PROF.avatar, 34)}</button></span></div>
+    ${MYPROF && reqLine ? `<button class="pReq" id="hReq"><span>${reqLine.replace(/[⚔️🤝]\uFE0F?\s?/gu, '')}</span><span>→</span></button>` : ''}
+    <div class="pKick">${greet}, ${esc(PROF.name)}</div>
+    <h1 class="pHead">A game of<br><em>chance &amp; skill.</em></h1>
+    <div class="pBoard">${staticBoard(newState(), {})}</div>
+    ${inProg ? `<button class="pBtn" id="hContinue">${ONLINE ? `Back to your match vs ${esc(ONLINE.opp.display_name)}` : 'Continue your game'}<span>→</span></button>` : ''}
+    <button class="pBtn ink" id="hOnline"><span>Play online<small>${onlineCount ? onlineCount + ' friend' + (onlineCount > 1 ? 's' : '') + ' online' : 'Live matches with friends'}</small></span><span>→</span></button>
+    <div class="pList">
+      <button id="hPlayAI"><span class="no">01</span><span><b>Computer</b><small>${lv[0].toUpperCase() + lv.slice(1)} difficulty</small></span><span>→</span></button>
+      <button id="hPlayPP"><span class="no">02</span><span><b>Pass &amp; play</b><small>Two players, one phone</small></span><span>→</span></button>
+      <div id="hModes">
+      <button data-mode="nack"><span class="no">03</span><span><b>Nackgammon</b><small>Four back checkers each</small></span><span>→</span></button>
+      <button data-mode="hyper"><span class="no">04</span><span><b>Hypergammon</b><small>Three checkers each, quick games</small></span><span>→</span></button>
+      <button data-mode="don"><span class="no">05</span><span><b>Double or not</b><small>Cube drills graded by the engine</small></span><span>→</span></button>
+      </div>
+    </div></div>`;
+}
 function renderHome() {
   const lv = settings.level, inProg = gameInProgress();
   const onlineCount = NET.friends ? NET.friends.filter(f => NET.online.has(f.id)).length : 0;
   const nIn = (NET.chIn || []).length, nFr = (NET.pending || []).length;
   const reqLine = [nIn ? `⚔️ ${nIn} challenge${nIn > 1 ? 's' : ''}` : '', nFr ? `🤝 ${nFr} friend request${nFr > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
-  $('homeBody').innerHTML = `
+  if (PAPER()) renderHomePaper(reqLine, inProg, lv, onlineCount);
+  else $('homeBody').innerHTML = `
     <div class="homeTop">
       <button class="meBtn" id="hMe" aria-label="Your profile and settings">${avatarSVG(PROF.avatar, 46)}<span><b>${esc(PROF.name)}</b><small>${esc(meSub())}</small></span></button>
       ${typeof bellHTML === 'function' ? bellHTML() : ''}

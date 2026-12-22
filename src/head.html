@@ -228,7 +228,7 @@ body{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%) f
 .b.primary:active{filter:brightness(.95)}
 .b.primary,.b.big{font-weight:700;font-size:17px}
 .card,.modeCard,.contCard,.scol,.tile,.sitem,#revDetail,.fig{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);box-shadow:0 12px 30px -18px rgba(0,0,0,.8)}
-.screen{z-index:6}#review{z-index:8}#glog{z-index:9}.auth{z-index:10}
+.screen{z-index:6}#review{z-index:8}#glog{z-index:9}#replay{z-index:10}.auth{z-index:10}
 .screen{background:radial-gradient(140% 60% at 50% -10%,#16302a 0%,var(--bg) 55%)}
 .screen .ovBody{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px);max-width:560px;display:flex;flex-direction:column;gap:14px}
 .screen .ovBody>*{flex-shrink:0}
@@ -414,6 +414,13 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 .pAct b{font-size:15px}.pAct svg{color:var(--muted)}.pAct.gold{background:linear-gradient(135deg,rgba(240,195,90,.24),rgba(240,195,90,.06));border-color:rgba(240,195,90,.4)}.pAct.gold svg{color:var(--gold)}.pAct.on{border-color:rgba(240,195,90,.5)}
 .pDrop{margin:-2px 0 12px;display:flex;flex-direction:column;gap:10px}.pDrop.flush{gap:0}
 .sect h3 .cnt{margin-left:6px;font-style:normal;background:var(--gold);color:var(--goldInk);border-radius:9px;padding:1px 7px;font-size:11px;font-weight:800}.pPost{display:block;margin:4px auto 10px}
+.rpTop{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}.rpNames{font-size:15px}.rpTabs{margin-bottom:8px}
+.rpGWrap{cursor:pointer;margin-bottom:6px}.rpGraph{width:100%;height:70px;display:block}.rpGraph .ln{fill:none;stroke:var(--gold);stroke-width:1.6}.rpGraph .mid{stroke:var(--line);stroke-dasharray:3 3}.rpGraph .cur{stroke:var(--ink);stroke-opacity:.5}
+.rpGraph .gm-blunder{fill:#ef4444}.rpGraph .gm-mistake{fill:#f59e0b}.rpGraph .gm-inaccuracy{fill:#eab308;opacity:.7}
+.rpGLab{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:8px}.rpGLab i{display:inline-block;width:7px;height:7px;background:#ef4444;margin:0 3px 0 6px}.rpGLab .dotc{border-radius:50%}.rpGLab .dotd{transform:rotate(45deg)}
+.rpBoard svg{width:100%;height:auto;display:block}.rpCtl{display:flex;gap:6px;justify-content:center;margin:10px 0 4px}.rpCtl .primary{min-width:96px}
+.rpStep{text-align:center;font-size:12px;margin-bottom:8px}.rpNote p{margin:6px 0}.rpCube{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:6px 0}.rpCube.bad{border-color:#f59e0b}
+.rpOpt{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:10px 2px}
 </style>
 </head>
 <body>
@@ -447,5 +454,6 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 <div class="sheetW" id="profileWrap"><div class="sheetC"><h2 id="pTitle">Your profile</h2><div id="pBody"></div><div class="sheetBtns" id="pBtns"></div></div></div>
 <div id="modalWrap"><div id="modal"><h2 id="mTitle"></h2><div id="mBody"></div><div class="sheetBtns" id="mBtns"></div></div></div>
 <div class="overlay" id="review"><div class="ovHead"><h2>Game review</h2><button class="icon" data-close="review" aria-label="Close review">&#10005;</button></div><div class="ovBody" id="revBody"></div></div>
+<div class="overlay" id="replay"><div class="ovHead"><h2>Replay &amp; coach</h2><button class="icon" data-close="replay" aria-label="Close replay">&#10005;</button></div><div class="ovBody" id="replayBody"></div></div>
 <div class="overlay" id="glog"><div class="ovHead"><h2>Fair game™</h2><button class="icon" data-close="glog" aria-label="Close log">&#10005;</button></div><div class="ovBody" id="glogBody"></div></div>
 <div class="overlay screen" id="stats"><div class="ovBody" id="statsBody"></div></div>
