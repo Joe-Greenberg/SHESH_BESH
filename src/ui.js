@@ -1663,6 +1663,7 @@ function go(name) {
   else location.hash = name;
 }
 function showScreen(name) {
+  try { if (updateReady && name !== 'game') setTimeout(() => applyUpdate(), 400); } catch (e) { }
   if (!ROUTES.includes(name)) name = 'home';
   CUR = name;
   for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin', 'inbox']) overlayOpen(s, s === name);
@@ -1954,6 +1955,8 @@ const APP_BUILD = '__APP_BUILD__';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
+  // don't pull the rug while someone is looking at a result, a review, a replay or the dice proof
+  if (CUR === 'game' || ['result', 'review', 'replay', 'glog', 'modal'].some(id => { const el = $(id); return el && el.classList.contains('open'); })) return true;
   return CUR === 'game' && G && G.phase !== 'over' && !ONLINE && G.rec && G.rec.length > 0;
 }
 async function checkUpdate() {

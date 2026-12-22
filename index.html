@@ -3539,6 +3539,7 @@ function go(name) {
   else location.hash = name;
 }
 function showScreen(name) {
+  try { if (updateReady && name !== 'game') setTimeout(() => applyUpdate(), 400); } catch (e) { }
   if (!ROUTES.includes(name)) name = 'home';
   CUR = name;
   for (const s of ['home', 'lobby', 'profile', 'stats', 'shop', 'admin', 'inbox']) overlayOpen(s, s === name);
@@ -5800,10 +5801,12 @@ window.openReplay = openReplay;
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'f5808848b950';
+const APP_BUILD = '5f06b4007dcd';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
+  // don't pull the rug while someone is looking at a result, a review, a replay or the dice proof
+  if (CUR === 'game' || ['result', 'review', 'replay', 'glog', 'modal'].some(id => { const el = $(id); return el && el.classList.contains('open'); })) return true;
   return CUR === 'game' && G && G.phase !== 'over' && !ONLINE && G.rec && G.rec.length > 0;
 }
 async function checkUpdate() {
