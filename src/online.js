@@ -8,8 +8,29 @@ function sbReady() { return !!(window.supabase && window.supabase.createClient);
 function onlineAvailable() { return sbReady() && location.protocol === 'https:' && !/claude|localhost/.test(location.hostname) || (sbReady() && /[?&]online=1/.test(location.search)); }
 const randSeed = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
+// ----- ban lock: a full screen with no way past it until the owner lifts the ban -----
+function banLock(why) {
+  try { localStorage.setItem('bg-ban', why); } catch (e) { }
+  let el = document.getElementById('banLock');
+  if (!el) { el = document.createElement('div'); el.id = 'banLock'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="banBox"><div class="banIcon">🔒</div><h2>Temporarily banned</h2><p>${esc(why)}</p><button class="b" id="banCheck">Check again</button><small id="banNote"></small></div>`;
+  document.getElementById('banCheck').onclick = async () => {
+    const note = document.getElementById('banNote'); note.textContent = 'Checking…';
+    try {
+      const { data: s } = SB ? await SB.auth.getSession() : { data: {} };
+      if (!s || !s.session) { note.textContent = 'Still banned.'; return; }
+      const { data } = await SB.rpc('my_ban_reason');
+      if (data) { note.textContent = 'Still banned.'; return; }
+      banLift();
+    } catch (e) { note.textContent = 'No connection. Try again.'; }
+  };
+}
+function banLift() { try { localStorage.removeItem('bg-ban'); } catch (e) { } location.reload(); }
+
 async function initOnline() {
+  try { const why = localStorage.getItem('bg-ban'); if (why) banLock(why); } catch (e) { }
   if (!onlineAvailable()) return;
+  setInterval(async () => { try { if (ME && !document.getElementById('banLock')) { const { data } = await SB.rpc('my_ban_reason'); if (data) banLock(data); } } catch (e) { } }, 90000);
   SB = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add'), gameParam = qs.get('game');
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
@@ -105,13 +126,14 @@ async function afterSignIn(user) {
     const { data: st } = await SB.rpc('my_status');
     if (st === 'removed') {
       const { data: why } = await SB.rpc('my_ban_reason');
-      if (why) modal('Temporarily banned', `<p>${esc(why)}</p><p class="mnote">You can still play the computer and pass & play.</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]);
-      else modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+      if (why) { banLock(why); return; }
+      modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
       await SB.auth.signOut(); ME = null; showScreen('home'); return;
     }
     openJoin(); return;
   }
   MYPROF = prof;
+  try { if (localStorage.getItem('bg-ban')) { banLift(); return; } } catch (e) { }
   PROF.name = prof.display_name; PROF.avatar = prof.avatar || PROF.avatar; saveProfile();
   await startNet();
   render();
