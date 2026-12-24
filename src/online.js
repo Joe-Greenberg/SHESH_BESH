@@ -104,7 +104,9 @@ async function afterSignIn(user) {
   if (!prof) {
     const { data: st } = await SB.rpc('my_status');
     if (st === 'removed') {
-      modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
+      const { data: why } = await SB.rpc('my_ban_reason');
+      if (why) modal('Temporarily banned', `<p>${esc(why)}</p><p class="mnote">You can still play the computer and pass & play.</p>`, [{ label: 'OK', v: 1, cls: 'primary' }]);
+      else modal('Access removed', '<p>Your access to online play was removed by the owner. You can still play the computer and pass & play.</p>', [{ label: 'OK', v: 1, cls: 'primary' }]);
       await SB.auth.signOut(); ME = null; showScreen('home'); return;
     }
     openJoin(); return;
