@@ -124,11 +124,25 @@ function bindPeople() {
     if (l) { await SB.rpc('admin_disable_invite', { p_code: l.dataset.link, p_disabled: l.dataset.off === '1' }); loadPeople(); return; }
     const m = e.target.closest('[data-manage]'); if (!m) return;
     const p = ADM.people.members.find(x => x.id === m.dataset.manage); if (!p) return;
+    const { data: reason } = await SB.rpc('admin_get_ban', { p_user: p.id });
+    const defMsg = 'Unauthorized invite to the system. To be taken off this temporary ban, talk to the owner in the Shesh Besh WhatsApp group.';
+    setTimeout(() => {
+      const t = $('tbOn'), m = $('tbMsg'), s = $('tbSave'); if (!t) return;
+      const save = async on => {
+        const { error } = await SB.rpc('admin_temp_ban', { p_user: p.id, p_on: on, p_reason: m.value });
+        toast(error ? error.message : on ? 'Banned' : 'Ban lifted'); if (error) t.checked = !on; else { p.banned = on; loadPeople(); }
+      };
+      t.onchange = () => save(t.checked);
+      s.onclick = () => save(t.checked);
+    }, 0);
     const btns = [{ label: 'Close', v: 0 }];
     btns.push({ label: p.can_invite ? 'Turn off their invites' : 'Allow their invites', v: 'inv' });
     btns.push({ label: p.banned ? 'Restore access' : 'Remove access', v: 'ban', cls: 'primary' });
     const v = await modal(p.name, `<p>@${esc(p.username)} · joined ${new Date(p.joined).toLocaleDateString()} · last seen ${ago(p.last_seen) === 'now' ? 'just now' : ago(p.last_seen) + ' ago'}</p>
       <p>${p.invited_by ? 'Invited by @' + esc(p.invited_by) : 'Founder account'}. ${p.invited.length ? 'They invited ' + p.invited.map(u => '@' + esc(u)).join(', ') + '.' : 'They haven\'t invited anyone.'}</p>
+      <div class="tbBox"><label class="toggle"><input type="checkbox" id="tbOn" ${p.banned ? 'checked' : ''}><span></span><b>Temporary ban</b></label>
+      <textarea id="tbMsg" rows="3" placeholder="Message they'll see">${esc(reason || defMsg)}</textarea>
+      <div class="tbRow"><small>They stay signed in but only see a lock screen with this message. Flip it off and they're back in right away.</small><button class="b small" id="tbSave">Save message</button></div></div>
       <p class="mnote"><b>Remove access</b> signs them out, blocks sign-in, cancels their open games and challenges, turns off their invite links and hides them from the player list. Their past matches and ratings stay. You can restore them any time.</p>`, btns);
     if (v === 'inv') { const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: null, p_can_invite: !p.can_invite }); toast(error ? error.message : 'Saved'); loadPeople(); }
     if (v === 'ban') {

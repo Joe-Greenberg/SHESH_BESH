@@ -30,7 +30,11 @@ function banLift() { try { localStorage.removeItem('bg-ban'); } catch (e) { } lo
 async function initOnline() {
   try { const why = localStorage.getItem('bg-ban'); if (why) banLock(why); } catch (e) { }
   if (!onlineAvailable()) return;
-  setInterval(async () => { try { if (ME && !document.getElementById('banLock')) { const { data } = await SB.rpc('my_ban_reason'); if (data) banLock(data); } } catch (e) { } }, 90000);
+  setInterval(async () => { try {
+    const locked = !!document.getElementById('banLock');
+    if (locked) { const { data: s } = await SB.auth.getSession(); if (s && s.session) { const { data, error } = await SB.rpc('my_ban_reason'); if (!error && !data) banLift(); } }
+    else if (ME) { const { data } = await SB.rpc('my_ban_reason'); if (data) banLock(data); }
+  } catch (e) { } }, 60000);
   SB = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add'), gameParam = qs.get('game');
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }

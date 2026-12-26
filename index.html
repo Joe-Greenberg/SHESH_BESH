@@ -421,7 +421,7 @@ button.myrate{background:rgba(240,195,90,.12);color:var(--gold);border:1px solid
 .rpBoard svg{width:100%;height:auto;display:block}.rpCtl{display:flex;gap:6px;justify-content:center;margin:10px 0 4px}.rpCtl .primary{min-width:96px}
 .rpStep{text-align:center;font-size:12px;margin-bottom:8px}.rpNote p{margin:6px 0}.rpCube{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:6px 0}.rpCube.bad{border-color:#f59e0b}
 .rpOpt{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:10px 2px}
-#banLock{position:fixed;inset:0;z-index:2147483647;background:#0e1512;display:flex;align-items:center;justify-content:center;padding:28px;touch-action:none}.banBox{max-width:340px;text-align:center;color:#e9e4d8}.banIcon{font-size:44px;margin-bottom:10px}.banBox h2{margin:0 0 12px;font-size:24px}.banBox p{margin:0 0 22px;line-height:1.5;color:#c9c2b2;font-size:16px}.banBox .b{width:100%}.banBox small{display:block;margin-top:12px;color:#8f8a7e;min-height:1em}</style>
+#banLock{position:fixed;inset:0;z-index:2147483647;background:#0e1512;display:flex;align-items:center;justify-content:center;padding:28px;touch-action:none}.banBox{max-width:340px;text-align:center;color:#e9e4d8}.banIcon{font-size:44px;margin-bottom:10px}.banBox h2{margin:0 0 12px;font-size:24px}.banBox p{margin:0 0 22px;line-height:1.5;color:#c9c2b2;font-size:16px}.banBox .b{width:100%}.banBox small{display:block;margin-top:12px;color:#8f8a7e;min-height:1em}.tbBox{margin:12px 0;padding:12px;border:1px solid rgba(255,255,255,.1);border-radius:12px}.tbBox textarea{width:100%;box-sizing:border-box;margin:10px 0 8px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.25);color:inherit;font:inherit;font-size:15px;resize:vertical}.tbRow{display:flex;gap:10px;align-items:center}.tbRow small{flex:1;opacity:.7;font-size:12px}</style>
 </head>
 <body>
 <div id="app">
@@ -3811,7 +3811,11 @@ function banLift() { try { localStorage.removeItem('bg-ban'); } catch (e) { } lo
 async function initOnline() {
   try { const why = localStorage.getItem('bg-ban'); if (why) banLock(why); } catch (e) { }
   if (!onlineAvailable()) return;
-  setInterval(async () => { try { if (ME && !document.getElementById('banLock')) { const { data } = await SB.rpc('my_ban_reason'); if (data) banLock(data); } } catch (e) { } }, 90000);
+  setInterval(async () => { try {
+    const locked = !!document.getElementById('banLock');
+    if (locked) { const { data: s } = await SB.auth.getSession(); if (s && s.session) { const { data, error } = await SB.rpc('my_ban_reason'); if (!error && !data) banLift(); } }
+    else if (ME) { const { data } = await SB.rpc('my_ban_reason'); if (data) banLock(data); }
+  } catch (e) { } }, 60000);
   SB = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const qs = new URLSearchParams(location.search), inv = qs.get('invite'), add = qs.get('add'), gameParam = qs.get('game');
   try { if (inv) localStorage.setItem('bg-invite', inv); if (add) localStorage.setItem('bg-add', add.toLowerCase()); } catch (e) { }
@@ -5157,11 +5161,25 @@ function bindPeople() {
     if (l) { await SB.rpc('admin_disable_invite', { p_code: l.dataset.link, p_disabled: l.dataset.off === '1' }); loadPeople(); return; }
     const m = e.target.closest('[data-manage]'); if (!m) return;
     const p = ADM.people.members.find(x => x.id === m.dataset.manage); if (!p) return;
+    const { data: reason } = await SB.rpc('admin_get_ban', { p_user: p.id });
+    const defMsg = 'Unauthorized invite to the system. To be taken off this temporary ban, talk to the owner in the Shesh Besh WhatsApp group.';
+    setTimeout(() => {
+      const t = $('tbOn'), m = $('tbMsg'), s = $('tbSave'); if (!t) return;
+      const save = async on => {
+        const { error } = await SB.rpc('admin_temp_ban', { p_user: p.id, p_on: on, p_reason: m.value });
+        toast(error ? error.message : on ? 'Banned' : 'Ban lifted'); if (error) t.checked = !on; else { p.banned = on; loadPeople(); }
+      };
+      t.onchange = () => save(t.checked);
+      s.onclick = () => save(t.checked);
+    }, 0);
     const btns = [{ label: 'Close', v: 0 }];
     btns.push({ label: p.can_invite ? 'Turn off their invites' : 'Allow their invites', v: 'inv' });
     btns.push({ label: p.banned ? 'Restore access' : 'Remove access', v: 'ban', cls: 'primary' });
     const v = await modal(p.name, `<p>@${esc(p.username)} · joined ${new Date(p.joined).toLocaleDateString()} · last seen ${ago(p.last_seen) === 'now' ? 'just now' : ago(p.last_seen) + ' ago'}</p>
       <p>${p.invited_by ? 'Invited by @' + esc(p.invited_by) : 'Founder account'}. ${p.invited.length ? 'They invited ' + p.invited.map(u => '@' + esc(u)).join(', ') + '.' : 'They haven\'t invited anyone.'}</p>
+      <div class="tbBox"><label class="toggle"><input type="checkbox" id="tbOn" ${p.banned ? 'checked' : ''}><span></span><b>Temporary ban</b></label>
+      <textarea id="tbMsg" rows="3" placeholder="Message they'll see">${esc(reason || defMsg)}</textarea>
+      <div class="tbRow"><small>They stay signed in but only see a lock screen with this message. Flip it off and they're back in right away.</small><button class="b small" id="tbSave">Save message</button></div></div>
       <p class="mnote"><b>Remove access</b> signs them out, blocks sign-in, cancels their open games and challenges, turns off their invite links and hides them from the player list. Their past matches and ratings stay. You can restore them any time.</p>`, btns);
     if (v === 'inv') { const { error } = await SB.rpc('admin_set_member', { p_user: p.id, p_banned: null, p_can_invite: !p.can_invite }); toast(error ? error.message : 'Saved'); loadPeople(); }
     if (v === 'ban') {
@@ -5825,7 +5843,7 @@ window.openReplay = openReplay;
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'deed6ecae97a';
+const APP_BUILD = 'a85a5c1f19cb';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
