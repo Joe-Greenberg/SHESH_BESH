@@ -96,7 +96,7 @@ function bindAdmin() {
 // ----- people & invites: who invited whom, remove access, invite switches -----
 async function loadPeople() {
   const { data, error } = await SB.rpc('admin_people');
-  if (error) return;
+  if (error) { if ($('adPeople')) $('adPeople').innerHTML = `<div class="card adCard"><div class="adCT"><b>People</b></div><p class="mnote">Couldn't load people: ${esc(error.message || 'unknown error')}. Tap ↻ to try again.</p></div>`; return; }
   ADM.people = data;
   if (CUR === 'admin' && $('adPeople')) { $('adPeople').innerHTML = peopleHTML(data); bindPeople(); }
 }

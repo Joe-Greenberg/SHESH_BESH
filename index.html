@@ -5133,7 +5133,7 @@ function bindAdmin() {
 // ----- people & invites: who invited whom, remove access, invite switches -----
 async function loadPeople() {
   const { data, error } = await SB.rpc('admin_people');
-  if (error) return;
+  if (error) { if ($('adPeople')) $('adPeople').innerHTML = `<div class="card adCard"><div class="adCT"><b>People</b></div><p class="mnote">Couldn't load people: ${esc(error.message || 'unknown error')}. Tap ↻ to try again.</p></div>`; return; }
   ADM.people = data;
   if (CUR === 'admin' && $('adPeople')) { $('adPeople').innerHTML = peopleHTML(data); bindPeople(); }
 }
@@ -5843,7 +5843,7 @@ window.openReplay = openReplay;
 // ---------- staying up to date ----------
 // The installed app can sit in memory for days. It checks for a newer version when it comes back to the screen and
 // every 5 minutes. A new version loads right away unless you're mid-game; then it waits until the game is over.
-const APP_BUILD = 'a85a5c1f19cb';
+const APP_BUILD = '11582aede7c3';
 let updateReady = false;
 function busyPlaying() {
   if (ONLINE && !ONLINE.spectator && ONLINE.game.status === 'active') return true;
