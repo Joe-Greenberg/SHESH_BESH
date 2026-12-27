@@ -951,7 +951,7 @@ function buildReview() {
   const S = h.sum || an.summary;
   const luckTxt = p => { const d = S[p].luck - S[1 - p].luck; return `Dice: <b>${d > 0.3 ? 'better' : d < -0.3 ? 'worse' : 'about even'}</b>`; };
   const errs = c => [['blunder', 'blunder', 'blunders'], ['mistake', 'mistake', 'mistakes'], ['inaccuracy', 'inaccuracy', 'inaccuracies']].map(([k, one, many]) => `<span class="t-${k}">${c[k]} ${c[k] === 1 ? one : many}</span>`).join(' · ');
-  const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}<small>accuracy</small></div>
+  const col = p => `<div class="scol"><div class="sname">${chip(p)}${esc(nm[p])}</div><div class="acc">${S[p].accuracy}${S[p].cubeN && mAcc(S[p]) != null ? `<span class="accM">(${mAcc(S[p])})</span>` : ''}<small>${S[p].cubeN && mAcc(S[p]) != null ? 'accuracy · (checkers only)' : 'accuracy'}</small></div>
     <div class="lvl">${skill(S[p].pr)}</div>
     <div class="srow"><span>Moves</span><b>${skill(S[p].moveErr)}</b></div>
     <div class="srow"><span>Cube</span><b>${S[p].cubeN ? skill(S[p].cubeErr) : 'no decisions'}</b></div>
@@ -959,7 +959,7 @@ function buildReview() {
     <div class="sluck">${luckTxt(p)}</div></div>`;
   $('revBody').innerHTML = `<div class="summary">${col(0)}${col(1)}</div>${luckCard(h, S)}
     <details class="explain"><summary>What do these mean?</summary>
-      <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one. The <b>level</b> under it comes from the same measure.</p>
+      <p><b>Accuracy</b> (0–100) scores how close each decision was to the best one, cube included. The number in brackets leaves the cube out and scores checker moves only. The <b>level</b> under it comes from the overall number.</p>
       <p><b>Grades</b> say how many points a decision cost on average, compared with the best choice: inaccuracy 0.03–0.06, mistake 0.06–0.12, blunder 0.12 or more. A game is usually worth 1 point times the cube, so a blunder throws away more than a tenth of a game.</p>
       <p><b>Dice</b>: each roll is compared with the average of all 36 possible rolls in that spot. A <b>big roll</b> gained at least a fifth of a game that way; a <b>bad roll</b> lost that much. <b>All rolls together</b> adds up every roll, small ones included, in points; the bar compares those two totals, so it can lean the other way from the big and bad roll counts. The verdict weighs how much the dice helped the winner against how many points each side gave away with mistakes.</p>
       <p><b>In a match</b> the score changes what matters: a gammon can be worth nothing (in the Crawford game when the leader only needs one point) or everything, and there is no cube in the Crawford game. Reviews weigh every move by the match score, so errors are in the same points as a money game.</p>
@@ -1526,6 +1526,9 @@ function renderShop() {
   };
 }
 let pwTimer = null;
+// accuracy on checker moves alone (no cube decisions); older saved games only have the per-move error
+const mAcc = s => s && s.moveAccuracy != null ? s.moveAccuracy : s && s.decisions > (s.cubeN || 0) && s.moveErr != null ? Math.round(1500 / (s.moveErr + 15)) : null;
+const accTxt = s => s.cubeN && mAcc(s) != null ? `${s.accuracy} (${mAcc(s)})` : `${s.accuracy}`;
 async function paywall(cat, id) {
   const it = SHOP[cat][id];
   let secs = 59;
@@ -1613,7 +1616,7 @@ function renderOnlineResult(el) {
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${L.score[0]}</span><span class="dash">–</span><span>${L.score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
     <div class="rAcc">${ONLINE.game.rated ? (rc !== undefined ? `Rating ${Math.round(MYPROF.rating)} (${rc >= 0 ? '+' : ''}${rc.toFixed(1)})` : 'Updating rating…') : 'Casual match'}</div>
     <div class="rAcc">${v ? `<a class="glLink" data-r="log">${v.ok ? `Fair game™ ✓ ${v.rolls} rolls verified` : 'Dice check failed: tell Joe'}</a>` : ''}</div>
-    <div class="rAcc">${sm ? `Last game accuracy: <b>${sm[0].accuracy}</b> you · <b>${sm[1].accuracy}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
+    <div class="rAcc">${sm ? `Last game accuracy: <b>${accTxt(sm[0])}</b> you · <b>${accTxt(sm[1])}</b> ${esc(nm[1])}` : 'Tap Review to see accuracy and mistakes'}</div>
     ${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? `<div class="rAcc"><b>${esc(nm[1])} wants a rematch</b></div>` : NET.outgoing && NET.outgoingTo && NET.outgoingTo.id === ONLINE.opp.id ? `<div class="rAcc">Rematch sent. Waiting for ${esc(nm[1])}…</div>` : ''}
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">${(NET.chIn || []).some(c => c.from_user === ONLINE.opp.id) ? 'Accept rematch' : 'Rematch'}</button></div>
     <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button><button class="rLink" data-r="replay">Replay &amp; coach</button></div>`;
@@ -1641,7 +1644,7 @@ function renderResult() {
     <div class="rTitle">${settings.mode === 'ai' ? (youWon ? 'You win!' : 'Computer wins') : esc(nm[r.winner]) + ' wins!'}</div>
     <div class="rSub">+${r.points} point${r.points > 1 ? 's' : ''} · ${esc(how)}</div>
     <div class="rScore"><span>${avatarSVG(playerAvatar(0), 26)}${score[0]}</span><span class="dash">–</span><span>${score[1]}${avatarSVG(playerAvatar(1), 26)}</span></div>
-    <div class="rAcc">${sm ? `Accuracy: <b>${sm[0].accuracy}</b> ${esc(settings.mode === 'ai' ? 'you' : nm[0])} · <b>${sm[1].accuracy}</b> ${esc(settings.mode === 'ai' ? 'computer' : nm[1])}` : h && analyzing.has(h.id) ? 'Analyzing the game…' : 'Tap Review to see accuracy and mistakes'}</div>
+    <div class="rAcc">${sm ? `Accuracy: <b>${accTxt(sm[0])}</b> ${esc(settings.mode === 'ai' ? 'you' : nm[0])} · <b>${accTxt(sm[1])}</b> ${esc(settings.mode === 'ai' ? 'computer' : nm[1])}` : h && analyzing.has(h.id) ? 'Analyzing the game…' : 'Tap Review to see accuracy and mistakes'}</div>
     <div class="rBtns"><button class="b" data-r="review">Review</button><button class="b primary" data-r="again">Rematch</button></div>
     <button class="rLink" data-r="home">Home</button><button class="rLink" data-r="board">See board</button></div>`;
   el.classList.add('open');

@@ -243,7 +243,7 @@ const AN = (() => {
     MATCH = null;
     const summary = acc.map(a => {
       const pr = a.n ? 500 * a.err / a.n : 0;
-      return { pr, accuracy: Math.round(1500 / (pr + 15)), decisions: a.n, moveErr: a.mN ? 500 * a.mErr / a.mN : 0, cubeErr: a.cN ? 500 * a.cErr / a.cN : 0, cubeN: a.cN, luck: a.luck, counts: a.counts, totalErr: a.err };
+      return { pr, accuracy: Math.round(1500 / (pr + 15)), moveAccuracy: a.mN ? Math.round(1500 / (500 * a.mErr / a.mN + 15)) : null, decisions: a.n, moveErr: a.mN ? 500 * a.mErr / a.mN : 0, cubeErr: a.cN ? 500 * a.cErr / a.cN : 0, cubeN: a.cN, luck: a.luck, counts: a.counts, totalErr: a.err };
     });
     return { events: out, summary, plies };
   }
