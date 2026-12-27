@@ -11,8 +11,8 @@ async function renderAdmin() {
   $('adRefresh').onclick = () => { loadAdmin(); loadPeople(); };
   $('adDays').onclick = e => { const v = +e.target.dataset.v; if (v && v !== ADM.days) { ADM.days = v; ADM.data = null; renderAdmin(); loadAdmin(); } };
   bindAdmin(); bindPeople();
+  setTimeout(loadPeople, 300);
   if (!ADM.data) loadAdmin();
-  loadPeople();
 }
 async function loadAdmin() {
   const { data, error } = await SB.rpc('admin_stats', { p_days: ADM.days });
@@ -95,7 +95,12 @@ function bindAdmin() {
 
 // ----- people & invites: who invited whom, remove access, invite switches -----
 async function loadPeople() {
-  const { data, error } = await SB.rpc('admin_people');
+  let data, error;
+  for (let i = 0; i < 4; i++) {  // iPhone sometimes drops one of two requests sent together; try again
+    ({ data, error } = await SB.rpc('admin_people'));
+    if (!error || !/load failed|fetch|network/i.test(error.message || '')) break;
+    await new Promise(r => setTimeout(r, 700 * (i + 1)));
+  }
   if (error) { if ($('adPeople')) $('adPeople').innerHTML = `<div class="card adCard"><div class="adCT"><b>People</b></div><p class="mnote">Couldn't load people: ${esc(error.message || 'unknown error')}. Tap ↻ to try again.</p></div>`; return; }
   ADM.people = data;
   if (CUR === 'admin' && $('adPeople')) { $('adPeople').innerHTML = peopleHTML(data); bindPeople(); }
