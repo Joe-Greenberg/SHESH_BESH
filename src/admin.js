@@ -97,7 +97,8 @@ function bindAdmin() {
 async function loadPeople() {
   let data, error;
   for (let i = 0; i < 4; i++) {  // iPhone sometimes drops one of two requests sent together; try again
-    ({ data, error } = await SB.rpc('admin_people'));
+    ({ data, error } = await SB.rpc('owner_roster'));
+    if (!error && typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { error = { message: 'Bad reply' }; } }
     if (!error || !/load failed|fetch|network/i.test(error.message || '')) break;
     await new Promise(r => setTimeout(r, 700 * (i + 1)));
   }
